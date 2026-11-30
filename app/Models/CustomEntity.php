@@ -295,6 +295,11 @@ class CustomEntity extends Model
     /**
      * Transições de situação configuradas para este processo
      */
+    public function fieldPermissions(): HasMany
+    {
+        return $this->hasMany(FieldPermission::class, 'entity_id');
+    }
+
     public function statusTransitions(): HasMany
     {
         return $this->hasMany(StatusTransition::class, 'entity_id')
