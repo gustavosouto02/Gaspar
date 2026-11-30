@@ -13,8 +13,8 @@ use App\Filament\Resources\CustomEntityResource;
 use App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity;
 use App\Filament\Resources\CustomEntityResource\Pages\ListCustomEntities;
 use App\Filament\Resources\CustomEntityResource\Pages\ListInactiveCustomEntityVersions;
-use App\Filament\Resources\CustomEntityResource\Pages\ManageFieldPermissions;
 use App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity;
+use App\Filament\Resources\CustomEntityResource\RelationManagers\FieldPermissionsRelationManager;
 use App\Filament\Resources\CustomEntityResource\RelationManagers\FieldsRelationManager;
 use App\Filament\Resources\CustomEntityResource\RelationManagers\MembersRelationManager;
 use App\Filament\Resources\CustomEntityResource\RelationManagers\ProcessStatusesRelationManager;
@@ -434,7 +434,7 @@ class VersionamentoProcessosTest extends TestCase
         $new = ProcessStatus::findBySystemKey('new');
 
         // Sem demandas: salva normalmente
-        Livewire::test(ManageFieldPermissions::class, ['record' => $this->v1->id])
+        Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1, 'pageClass' => EditCustomEntity::class])
             ->assertSet('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::REQUIRED->value)
             ->set('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::OPTIONAL->value)
             ->call('save');
@@ -446,7 +446,7 @@ class VersionamentoProcessosTest extends TestCase
         // Com demandas: a grade não grava e a tela avisa
         $this->demanda($this->v1);
 
-        Livewire::test(ManageFieldPermissions::class, ['record' => $this->v1->id])
+        Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1, 'pageClass' => EditCustomEntity::class])
             ->assertSee(ProcessVersioningService::LOCKED_STRUCTURE_MESSAGE)
             ->assertDontSee('Salvar Permissões')
             ->set('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::HIDDEN->value)

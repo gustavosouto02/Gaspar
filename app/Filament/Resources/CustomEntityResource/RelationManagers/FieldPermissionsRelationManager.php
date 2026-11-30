@@ -1,27 +1,30 @@
 <?php
 
-namespace App\Filament\Resources\CustomEntityResource\Pages;
+namespace App\Filament\Resources\CustomEntityResource\RelationManagers;
 
 use App\Enums\FieldPermissionEnum;
 use App\Enums\UserRoleEnum;
-use App\Filament\Resources\CustomEntityResource;
+use App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity;
+use App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity;
 use App\Models\FieldPermission;
 use App\Models\ProcessRole;
 use App\Services\ProcessVersioningService;
 use Filament\Notifications\Notification;
-use Filament\Resources\Pages\Concerns\InteractsWithRecord;
-use Filament\Resources\Pages\Page;
+use Filament\Resources\RelationManagers\RelationManager;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
-class ManageFieldPermissions extends Page
+/**
+ * Aba "Permissões de Campos" da sistematização do processo. É uma grade (campo x situação),
+ * não uma tabela do Filament: por isso usa view própria.
+ */
+class FieldPermissionsRelationManager extends RelationManager
 {
-    use InteractsWithRecord;
-
-    protected static string $resource = CustomEntityResource::class;
-
-    protected static string $view = 'filament.resources.custom-entity-resource.pages.manage-field-permissions';
+    protected static string $relationship = 'fieldPermissions';
 
     protected static ?string $title = 'Permissões de Campos';
+
+    protected static string $view = 'filament.resources.custom-entity-resource.relation-managers.field-permissions';
 
     /**
      * Papel selecionado no topo (null = "Todos os papéis", a linha genérica)
@@ -35,39 +38,47 @@ class ManageFieldPermissions extends Page
      */
     public array $matrix = [];
 
-    public static function canAccess(array $parameters = []): bool
+    /** A aba só existe para o ADMIN, na edição e na visualização do processo */
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return static::isAdmin()
+            && (is_a($pageClass, EditCustomEntity::class, true) || is_a($pageClass, ViewCustomEntity::class, true));
+    }
+
+    protected static function isAdmin(): bool
     {
         return auth()->user()?->user_role === UserRoleEnum::ADMIN;
     }
 
-    public function mount(int|string $record): void
+    public function mount(): void
     {
-        $this->record = $this->resolveRecord($record);
+        abort_unless(static::isAdmin(), 403);
+
+        parent::mount();
 
         $this->loadMatrix();
     }
 
-    public function getBreadcrumb(): string
+    /** Só a edição grava, e apenas enquanto a estrutura da versão está liberada */
+    public function isReadOnly(): bool
     {
-        return 'Permissões de Campos';
+        return ! $this->isOnEditPage() || $this->isLocked;
     }
 
-    public function getHeading(): string
+    protected function isOnEditPage(): bool
     {
-        $version = ($this->record->version ?? 1) > 1 ? " ({$this->record->version_label})" : '';
-
-        return "Permissões de Campos — {$this->record->name}{$version}";
+        return is_a($this->getPageClass(), EditCustomEntity::class, true);
     }
 
-    /** Versão com demandas (ou antiga): a grade é somente leitura */
+    /** Versão com demandas (ou antiga) */
     public function getIsLockedProperty(): bool
     {
-        return app(ProcessVersioningService::class)->isStructureLocked($this->record);
+        return app(ProcessVersioningService::class)->isStructureLocked($this->getOwnerRecord());
     }
 
     public function getLockedMessageProperty(): ?string
     {
-        return app(ProcessVersioningService::class)->lockedMessage($this->record);
+        return app(ProcessVersioningService::class)->lockedMessage($this->getOwnerRecord());
     }
 
     /**
@@ -83,13 +94,13 @@ class ManageFieldPermissions extends Page
     /** Campos do processo na ordem de field_order (pivô) */
     public function getFieldsProperty()
     {
-        return $this->record->fields()->get();
+        return $this->getOwnerRecord()->fields()->get();
     }
 
     /** Situações do processo na ordem de exibição, sem a Condicional (gateway) */
     public function getStatusesProperty()
     {
-        return $this->record->processStatuses()->withoutConditional()->get();
+        return $this->getOwnerRecord()->processStatuses()->withoutConditional()->get();
     }
 
     public function getRolesProperty()
@@ -104,7 +115,7 @@ class ManageFieldPermissions extends Page
 
     protected function loadMatrix(): void
     {
-        $rows = FieldPermission::where('entity_id', $this->record->id)
+        $rows = FieldPermission::where('entity_id', $this->getOwnerRecord()->id)
             ->when(
                 $this->roleId,
                 fn ($q) => $q->where('process_role_id', $this->roleId),
@@ -131,6 +142,8 @@ class ManageFieldPermissions extends Page
      */
     public function save(): void
     {
+        abort_unless(static::isAdmin() && $this->isOnEditPage(), 403);
+
         // Garantia no servidor: com a estrutura travada nada é gravado
         if ($this->isLocked) {
             Notification::make()
@@ -146,7 +159,7 @@ class ManageFieldPermissions extends Page
             foreach ($this->matrix as $fieldId => $byStatus) {
                 foreach ($byStatus as $statusId => $permission) {
                     $keys = [
-                        'entity_id' => $this->record->id,
+                        'entity_id' => $this->getOwnerRecord()->id,
                         'custom_field_id' => $fieldId,
                         'process_status_id' => $statusId,
                         'process_role_id' => $this->roleId,

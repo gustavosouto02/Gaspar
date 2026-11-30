@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\CustomEntityResource\Pages;
 
-use App\Enums\UserRoleEnum;
 use App\Filament\Resources\CustomEntityResource;
 use App\Filament\Resources\CustomEntityResource\Pages\Concerns\HasVersioningHeaderActions;
 use App\Models\CustomEntity;
@@ -55,13 +54,6 @@ class EditCustomEntity extends EditRecord
             $this->goToDraftAction(),
             $this->editStructureAction(),
             $this->inactiveVersionsAction(),
-
-            Actions\Action::make('field_permissions')
-                ->label('Permissões de Campos')
-                ->icon('heroicon-o-lock-closed')
-                ->color('gray')
-                ->url(fn () => CustomEntityResource::getUrl('permissions', ['record' => $this->record]))
-                ->visible(fn () => auth()->user()?->user_role === UserRoleEnum::ADMIN),
 
             Actions\DeleteAction::make()
                 ->before(fn (Actions\DeleteAction $action) => CustomEntityResource::haltIfDeletionBlocked($action, [$this->record])),

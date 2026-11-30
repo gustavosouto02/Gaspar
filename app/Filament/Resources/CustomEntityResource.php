@@ -241,6 +241,7 @@ class CustomEntityResource extends Resource
             RelationManagers\MembersRelationManager::class,
             RelationManagers\ProcessStatusesRelationManager::class,
             RelationManagers\StatusTransitionsRelationManager::class,
+            RelationManagers\FieldPermissionsRelationManager::class,
         ];
     }
 
@@ -253,7 +254,6 @@ class CustomEntityResource extends Resource
             'inactive-versions' => Pages\ListInactiveCustomEntityVersions::route('/versoes-inativas'),
             'view' => Pages\ViewCustomEntity::route('/{record}'),
             'edit' => Pages\EditCustomEntity::route('/{record}/edit'),
-            'permissions' => Pages\ManageFieldPermissions::route('/{record}/permissoes'),
         ];
     }
 }

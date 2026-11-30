@@ -4,6 +4,9 @@ namespace Tests\Unit;
 
 use App\Enums\FieldPermissionEnum;
 use App\Enums\UserRoleEnum;
+use App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity;
+use App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity;
+use App\Filament\Resources\CustomEntityResource\RelationManagers\FieldPermissionsRelationManager;
 use App\Models\CustomEntity;
 use App\Models\CustomField;
 use App\Models\FieldPermission;
@@ -13,6 +16,7 @@ use App\Models\ProcessStatus;
 use App\Models\User;
 use App\Services\FieldPermissionResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class FieldPermissionResolverTest extends TestCase
@@ -33,7 +37,7 @@ class FieldPermissionResolverTest extends TestCase
     {
         parent::setUp();
 
-        $this->resolver = new FieldPermissionResolver();
+        $this->resolver = new FieldPermissionResolver;
         $this->entity = CustomEntity::factory()->create();
         $this->field = CustomField::factory()->create();
         $this->entity->fields()->attach($this->field->id, ['field_order' => 0]);
@@ -146,15 +150,16 @@ class FieldPermissionResolverTest extends TestCase
         $this->assertSame(FieldPermissionEnum::OPTIONAL, $this->resolved());
     }
 
-    public function test_manage_field_permissions_page_defaults_to_readonly_without_padrao_option(): void
+    public function test_field_permissions_tab_defaults_to_readonly_without_padrao_option(): void
     {
         $admin = User::factory()->create(['user_role' => UserRoleEnum::ADMIN, 'is_active' => true]);
         $this->entity->processStatuses()->attach($this->status->id, ['display_order' => 1]);
 
         $this->actingAs($admin);
 
-        \Livewire\Livewire::test(\App\Filament\Resources\CustomEntityResource\Pages\ManageFieldPermissions::class, [
-            'record' => $this->entity->id,
+        Livewire::test(FieldPermissionsRelationManager::class, [
+            'ownerRecord' => $this->entity,
+            'pageClass' => EditCustomEntity::class,
         ])
             ->assertSuccessful()
             ->assertDontSeeHtml('<option value="">Padrão</option>')
@@ -170,22 +175,34 @@ class FieldPermissionResolverTest extends TestCase
         ]);
     }
 
-    public function test_field_permissions_action_is_only_available_when_editing_process(): void
+    public function test_field_permissions_tab_is_admin_only_and_read_only_on_view_page(): void
     {
-        $admin = User::factory()->create(['user_role' => UserRoleEnum::ADMIN, 'is_active' => true]);
-        $this->actingAs($admin);
+        $tab = FieldPermissionsRelationManager::class;
+        $edit = EditCustomEntity::class;
+        $view = ViewCustomEntity::class;
 
-        \Livewire\Livewire::test(\App\Filament\Resources\CustomEntityResource\Pages\ListCustomEntities::class)
-            ->assertTableActionDoesNotExist('permissions');
+        $this->actingAs(User::factory()->create(['user_role' => UserRoleEnum::ADMIN, 'is_active' => true]));
 
-        \Livewire\Livewire::test(\App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity::class, [
-            'record' => $this->entity->getRouteKey(),
-        ])
+        $this->assertTrue($tab::canViewForRecord($this->entity, $edit));
+        $this->assertTrue($tab::canViewForRecord($this->entity, $view));
+
+        $this->entity->processStatuses()->attach($this->status->id, ['display_order' => 1]);
+
+        Livewire::test($tab, ['ownerRecord' => $this->entity, 'pageClass' => $view])
+            ->assertSeeHtml('disabled')
+            ->assertDontSee('Salvar Permissões')
+            ->call('save')
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('field_permissions', ['entity_id' => $this->entity->id]);
+
+        Livewire::test($edit, ['record' => $this->entity->getRouteKey()])
+            ->assertSee('Permissões de Campos')
             ->assertActionDoesNotExist('field_permissions');
 
-        \Livewire\Livewire::test(\App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity::class, [
-            'record' => $this->entity->getRouteKey(),
-        ])
-            ->assertActionVisible('field_permissions');
+        $this->actingAs(User::factory()->create(['user_role' => UserRoleEnum::VIEWER, 'is_active' => true]));
+
+        $this->assertFalse($tab::canViewForRecord($this->entity, $edit));
+        $this->assertFalse($tab::canViewForRecord($this->entity, $view));
     }
 }

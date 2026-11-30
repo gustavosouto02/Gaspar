@@ -356,7 +356,6 @@ class ProcessoSomenteLeituraTest extends TestCase
             CustomEntityResource::getUrl('index'),
             CustomEntityResource::getUrl('create'),
             CustomEntityResource::getUrl('edit', ['record' => $this->processo]),
-            CustomEntityResource::getUrl('permissions', ['record' => $this->processo]),
             CustomEntityResource::getUrl('inactive-versions'),
             CustomEntityResource::getUrl('inactive-versions', ['processo' => $this->processo->id]),
         ] as $url) {
