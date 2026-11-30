@@ -2,10 +2,11 @@
 
 namespace App\Filament\Resources;
 
-use App\Filament\Resources\SupplierResource\Pages;
-use App\Filament\Resources\SupplierResource\RelationManagers;
 use App\Filament\Resources\Concerns\CustomFieldsRelationManager;
+use App\Filament\Resources\Concerns\HasRecordTypeLabel;
+use App\Filament\Resources\SupplierResource\Pages;
 use App\Models\Supplier;
+use App\Support\PhoneInput;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -16,6 +17,8 @@ use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 class SupplierResource extends Resource
 {
+    use HasRecordTypeLabel;
+
     protected static ?string $model = Supplier::class;
 
     protected static ?string $modelLabel = 'Fornecedor';
@@ -32,23 +35,28 @@ class SupplierResource extends Resource
     {
         return $form
             ->schema([
+                Forms\Components\Placeholder::make('code_placeholder')
+                    ->label('Número')
+                    ->content(fn ($record) => $record?->code ?? 'NOVO')
+                    ->columnSpanFull(),
                 Forms\Components\TextInput::make('name')
                     ->label('Nome')
                     ->required()
                     ->maxLength(255),
-                Forms\Components\TextInput::make('phone')
-                    ->label('Telefone')
-                    ->tel()
-                    ->maxLength(255),
+                PhoneInput::make('phone')
+                    ->label('Telefone'),
                 Forms\Components\TextInput::make('email')
                     ->label('E-mail')
+                    ->required()
                     ->email()
                     ->maxLength(255),
                 Forms\Components\TextInput::make('business')
                     ->label('Negócio')
+                    ->required()
                     ->maxLength(255),
                 Forms\Components\Textarea::make('description')
                     ->label('Descrição')
+                    ->required()
                     ->columnSpanFull(),
 
                 ...array_filter([Supplier::buildCustomFieldComponents()]),
@@ -59,14 +67,17 @@ class SupplierResource extends Resource
     {
         return $table
             ->columns([
+                Tables\Columns\TextColumn::make('code')
+                    ->label('Número')
+                    ->searchable()
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('name')
                     ->label('Nome')
-                    ->searchable(query: fn ($query, string $search) => $query->where(fn ($q) => 
-                        $q->where('name', 'like', "%{$search}%")
-                          ->orWhere('email', 'like', "%{$search}%")
-                          ->orWhere('phone', 'like', "%{$search}%")
-                          ->orWhere('business', 'like', "%{$search}%")
-                          ->orWhere('custom_data', 'like', "%{$search}%")
+                    ->searchable(query: fn ($query, string $search) => $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%")
+                        ->orWhere('phone', 'like', "%{$search}%")
+                        ->orWhere('business', 'like', "%{$search}%")
+                        ->orWhere('custom_data', 'like', "%{$search}%")
                     ))
                     ->sortable(),
                 Tables\Columns\TextColumn::make('phone')

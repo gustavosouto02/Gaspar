@@ -77,23 +77,18 @@ class CustomFieldsRelationManager extends RelationManager
         return $table
             ->recordTitleAttribute('name')
             ->columns([
-                Tables\Columns\TextColumn::make('name')
+                Tables\Columns\TextColumn::make('code')
+                    ->label('Número')
                     ->searchable()
                     ->sortable(),
 
-                Tables\Columns\TextColumn::make('key')
-                    ->searchable()
-                    ->sortable()
-                    ->label('Chave (slug)'),
+                Tables\Columns\TextColumn::make('name')
+                    ->searchable(['name', 'key'])
+                    ->sortable(),
 
                 Tables\Columns\TextColumn::make('field_type')
                     ->badge()
                     ->label('Tipo'),
-
-                Tables\Columns\IconColumn::make('is_required')
-                    ->boolean()
-                    ->sortable()
-                    ->label('Obrigatório'),
             ])
             ->defaultSort('field_order')
             ->reorderable('field_order')

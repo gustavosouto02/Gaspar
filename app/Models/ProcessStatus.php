@@ -2,8 +2,9 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use App\Concerns\HasSequentialCode;
 use App\Concerns\LogsActivity;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,11 +13,17 @@ use Illuminate\Support\Str;
 
 class ProcessStatus extends Model
 {
-    use HasFactory, HasUuids, LogsActivity;
+    use HasFactory, HasSequentialCode, HasUuids, LogsActivity;
+
+    protected string $sequentialCodePrefix = 'SIT';
+
+    protected string $sequentialCodeColumn = 'code';
 
     protected $fillable = [
+        'code',
         'name',
         'color',
+        'description',
         'is_system',
         'system_key',
         'created_by',
@@ -33,6 +40,22 @@ class ProcessStatus extends Model
                 throw new \Exception('Situações de sistema não podem ser excluídas.');
             }
         });
+    }
+
+    /**
+     * Cor da etiqueta, definida pelo sistema: cada situação base tem a sua e todas
+     * as criadas por usuários compartilham uma só. A coluna "color" não é mais lida.
+     */
+    public function badgeColor(): string
+    {
+        return match ($this->system_key) {
+            'new' => 'gray',
+            'closed' => 'info',
+            'evaluated' => 'success',
+            'canceled' => 'danger',
+            'conditional' => 'purple',
+            default => 'primary',
+        };
     }
 
     /**
@@ -84,6 +107,30 @@ class ProcessStatus extends Model
         return $query->where(function ($q) {
             $q->whereNull('process_statuses.system_key')
                 ->orWhere('process_statuses.system_key', '!=', 'conditional');
+        });
+    }
+
+    /**
+     * Exclui situações especiais que não podem ser origem ou destino manual de regras
+     * ("Condicional", "Cancelada" e "Avaliada")
+     */
+    public function scopeWithoutSpecialSystemStatuses($query)
+    {
+        return $query->where(function ($q) {
+            $q->whereNull('process_statuses.system_key')
+                ->orWhereNotIn('process_statuses.system_key', ['conditional', 'canceled', 'evaluated']);
+        });
+    }
+
+    /**
+     * Exclui situações que não podem ser destino manual de transição no fluxo do processo
+     * ("Cancelada" e "Avaliada")
+     */
+    public function scopeWithoutUnmanualTransitions($query)
+    {
+        return $query->where(function ($q) {
+            $q->whereNull('process_statuses.system_key')
+                ->orWhereNotIn('process_statuses.system_key', ['canceled', 'evaluated']);
         });
     }
 

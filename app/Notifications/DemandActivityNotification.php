@@ -7,6 +7,7 @@ use App\Models\Demand;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Gate;
 
 class DemandActivityNotification extends Notification
 {
@@ -32,16 +33,19 @@ class DemandActivityNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
-        $demandUrl = DemandResource::getUrl('edit', ['record' => $this->demand]);
-        $shortId = strtoupper(substr($this->demand->id, 0, 8));
+        // Quem não pode editar nesta situação receberia 403 no link de edição
+        $demandUrl = DemandResource::getUrl(
+            Gate::forUser($notifiable)->allows('update', $this->demand) ? 'edit' : 'view',
+            ['record' => $this->demand],
+        );
+        $code = $this->demand->code ?: '#' . strtoupper(substr($this->demand->id, 0, 8));
 
         return (new MailMessage)
-            ->subject('Atualização na Demanda #' . $shortId . ' - ' . $this->demand->title)
+            ->subject('Atualização na Demanda ' . $code . ' - ' . $this->demand->title)
             ->greeting('Olá, ' . explode(' ', $notifiable->name)[0] . '!')
-            ->line('Houve uma nova atividade na demanda: **' . $this->demand->title . '** (#' . $shortId . ')')
+            ->line('Houve uma nova atividade na demanda: **' . $this->demand->title . '** ([' . $code . '](' . $demandUrl . '))')
             ->line('**Detalhe:** ' . $this->activityMessage)
-            ->action('Abrir Demanda no Sistema', $demandUrl)
-            ->line('Link direto para acesso: ' . $demandUrl)
+            ->action('Acessar demanda', $demandUrl)
             ->line('Obrigado por usar o sistema Gaspar!');
     }
 

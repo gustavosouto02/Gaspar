@@ -18,7 +18,6 @@ class StatusTransitionFactory extends Factory
             'entity_id' => CustomEntity::factory(),
             'from_status_id' => null,
             'to_status_id' => ProcessStatus::factory(),
-            'label' => fake()->words(2, true),
             'display_order' => 0,
         ];
     }

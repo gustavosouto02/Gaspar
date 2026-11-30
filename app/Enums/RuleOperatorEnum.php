@@ -63,7 +63,7 @@ enum RuleOperatorEnum: string
         $common = [self::IS_EMPTY, self::IS_FILLED];
 
         return match ($type) {
-            FieldTypeEnum::NUMBER, FieldTypeEnum::DATE => [
+            FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY, FieldTypeEnum::DATE => [
                 self::EQUALS, self::NOT_EQUALS,
                 self::GREATER, self::GREATER_OR_EQUAL,
                 self::LESS, self::LESS_OR_EQUAL,
@@ -82,6 +82,8 @@ enum RuleOperatorEnum: string
                 self::IS_TRUE, self::IS_FALSE,
                 ...$common,
             ],
+            // Vínculo com cadastro não é suportado em regras de transição
+            FieldTypeEnum::COMBO => [],
         };
     }
 

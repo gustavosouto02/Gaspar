@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources;
 
-use App\Enums\ProcessStatusColorEnum;
 use App\Enums\UserRoleEnum;
 use App\Filament\Resources\ProcessRoleResource\Pages;
 use App\Models\ProcessRole;
@@ -37,18 +36,16 @@ class ProcessRoleResource extends Resource
     {
         return $form
             ->schema([
+                Forms\Components\Placeholder::make('code_placeholder')
+                    ->label('Número')
+                    ->content(fn ($record) => $record?->code ?? 'NOVO')
+                    ->columnSpanFull(),
+
                 Forms\Components\TextInput::make('name')
                     ->label('Nome do Papel')
                     ->required()
                     ->maxLength(255)
                     ->placeholder('Ex: Aprovador, Demandante, Validador'),
-
-                Forms\Components\Select::make('color')
-                    ->label('Cor')
-                    ->required()
-                    ->options(ProcessStatusColorEnum::options())
-                    ->default('gray')
-                    ->native(false),
 
                 Forms\Components\Textarea::make('description')
                     ->label('Descrição')
@@ -69,8 +66,8 @@ class ProcessRoleResource extends Resource
             ->schema([
                 \Filament\Infolists\Components\Section::make('PAPEL')
                     ->schema([
-                        \Filament\Infolists\Components\TextEntry::make('id')
-                            ->label('Papel número'),
+                        \Filament\Infolists\Components\TextEntry::make('code')
+                            ->label('Número'),
                         \Filament\Infolists\Components\TextEntry::make('created_at')
                             ->label('Data de criação')
                             ->dateTime('d/m/Y'),
@@ -89,7 +86,8 @@ class ProcessRoleResource extends Resource
                         \Filament\Infolists\Components\TextEntry::make('members')
                             ->label('')
                             ->formatStateUsing(function ($record) {
-                                $entities = $record->members->map(fn($m) => $m->entity)->filter()->unique('id');
+                                // O clone copia os membros: lista só a versão vigente de cada processo
+                                $entities = $record->members->map(fn($m) => $m->entity)->filter(fn ($e) => $e?->is_current)->unique('id');
                                 if ($entities->isEmpty()) return 'Nenhum processo utiliza este papel.';
                                 return $entities->map(fn($e) => "<a href='" . \App\Filament\Resources\CustomEntityResource::getUrl('edit', ['record' => $e]) . "' class='text-primary-600 underline'>{$e->full_display_name}</a>")->implode('<br>');
                             })
@@ -103,17 +101,16 @@ class ProcessRoleResource extends Resource
     {
         return $table
             ->columns([
+                Tables\Columns\TextColumn::make('code')
+                    ->label('Número')
+                    ->searchable()
+                    ->sortable(),
+
                 Tables\Columns\TextColumn::make('name')
                     ->label('Nome')
                     ->searchable()
                     ->sortable(),
 
-                Tables\Columns\TextColumn::make('color')
-                    ->label('Cor')
-                    ->badge()
-                    ->formatStateUsing(fn (string $state) => ProcessStatusColorEnum::options()[$state] ?? $state)
-                    ->color(fn (?string $state) => ProcessStatusColorEnum::tryFrom($state ?? '')?->filamentColor() ?? 'gray'),
-                
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Ativo')
                     ->boolean(),

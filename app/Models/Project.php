@@ -2,22 +2,31 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use App\Enums\SatisfactionRatingEnum;
 use App\Concerns\HasCustomFields;
+use App\Concerns\HasSequentialCode;
 use App\Concerns\LogsActivity;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class Project extends Model
 {
-    use HasFactory, HasUuids, LogsActivity, HasCustomFields;
+    use HasCustomFields, HasFactory, HasSequentialCode, HasUuids, LogsActivity;
+
+    protected string $sequentialCodePrefix = 'PRJ';
+
+    protected string $sequentialCodeColumn = 'number';
 
     protected $fillable = [
         'client_id',
         'number',
+        'acronym',
         'name',
         'description',
         'is_active',
@@ -33,7 +42,8 @@ class Project extends Model
         'product_owner_name',
         'budget',
         'spent',
-        'sponsor_evaluation',
+        'sponsor_rating',
+        'sponsor_comment',
         'attachments',
     ];
 
@@ -45,6 +55,7 @@ class Project extends Model
         'budget' => 'decimal:2',
         'spent' => 'decimal:2',
         'attachments' => 'array',
+        'sponsor_rating' => SatisfactionRatingEnum::class,
     ];
 
     protected static function booted()
@@ -52,16 +63,16 @@ class Project extends Model
         static::updating(function ($project) {
             // Check if status is being changed to something that sounds like 'Encerrado'
             if ($project->isDirty('process_status_id') && $project->process_status_id) {
-                $status = \App\Models\ProcessStatus::find($project->process_status_id);
+                $status = ProcessStatus::find($project->process_status_id);
                 if ($status && in_array(strtolower($status->name), ['encerrada', 'encerrado', 'concluída', 'concluído', 'finalizado', 'quitada'])) {
                     // Check if there are demands not closed
-                    $openDemandsCount = $project->demands()->whereHas('processStatus', function($q) {
+                    $openDemandsCount = $project->demands()->whereHas('processStatus', function ($q) {
                         $q->whereNotIn('name', ['Encerrada', 'Encerrado', 'Concluída', 'Concluído', 'Finalizado', 'Quitada']);
                     })->count();
 
                     if ($openDemandsCount > 0) {
-                        throw \Illuminate\Validation\ValidationException::withMessages([
-                            'process_status_id' => 'Não é possível encerrar o projeto. Existem ' . $openDemandsCount . ' demandas abertas atreladas a ele.',
+                        throw ValidationException::withMessages([
+                            'process_status_id' => 'Não é possível encerrar o projeto. Existem '.$openDemandsCount.' demandas abertas atreladas a ele.',
                         ]);
                     }
                 }
@@ -69,22 +80,30 @@ class Project extends Model
         });
     }
 
+    /**
+     * Nome para exibição: a sigla sempre vem antes do nome do projeto.
+     */
+    public function getDisplayNameAttribute(): string
+    {
+        return filled($this->acronym) ? $this->acronym.' - '.$this->name : (string) $this->name;
+    }
+
     public function newUniqueId(): string
     {
         return (string) Str::uuid7();
     }
 
-    public function client(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
     }
 
-    public function entity(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function entity(): BelongsTo
     {
         return $this->belongsTo(CustomEntity::class, 'entity_id');
     }
 
-    public function processStatus(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function processStatus(): BelongsTo
     {
         return $this->belongsTo(ProcessStatus::class, 'process_status_id');
     }
@@ -94,7 +113,7 @@ class Project extends Model
         return $this->hasMany(Demand::class);
     }
 
-    public function members(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function members(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'project_user');
     }

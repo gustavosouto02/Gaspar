@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources;
 
-use App\Enums\ProcessStatusColorEnum;
 use App\Enums\UserRoleEnum;
 use App\Filament\Resources\ProcessStatusResource\Pages;
 use App\Models\ProcessStatus;
@@ -11,6 +10,7 @@ use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Collection;
 
 class ProcessStatusResource extends Resource
 {
@@ -37,18 +37,23 @@ class ProcessStatusResource extends Resource
     {
         return $form
             ->schema([
+                Forms\Components\Placeholder::make('code_placeholder')
+                    ->label('Número')
+                    ->content(fn ($record) => $record?->code ?? 'NOVO')
+                    ->columnSpanFull(),
+
                 Forms\Components\TextInput::make('name')
                     ->label('Nome da Situação')
                     ->required()
                     ->maxLength(255)
                     ->placeholder('Ex: Nova, Em Orçamento, Quitada'),
 
-                Forms\Components\Select::make('color')
-                    ->label('Cor')
+                Forms\Components\Textarea::make('description')
+                    ->label('Descrição')
                     ->required()
-                    ->options(ProcessStatusColorEnum::options())
-                    ->default('gray')
-                    ->native(false),
+                    ->maxLength(1000)
+                    ->rows(3)
+                    ->columnSpanFull(),
 
                 Forms\Components\Hidden::make('created_by')
                     ->default(fn () => auth()->id()),
@@ -59,16 +64,22 @@ class ProcessStatusResource extends Resource
     {
         return $table
             ->columns([
+                Tables\Columns\TextColumn::make('code')
+                    ->label('Número')
+                    ->searchable()
+                    ->sortable(),
+
                 Tables\Columns\TextColumn::make('name')
                     ->label('Situação')
                     ->searchable()
                     ->sortable(),
 
-                Tables\Columns\TextColumn::make('color')
-                    ->label('Cor')
-                    ->badge()
-                    ->formatStateUsing(fn (string $state) => ProcessStatusColorEnum::options()[$state] ?? $state)
-                    ->color(fn (string $state) => ProcessStatusColorEnum::tryFrom($state)?->filamentColor() ?? 'gray'),
+                Tables\Columns\TextColumn::make('description')
+                    ->label('Descrição')
+                    ->limit(50)
+                    ->tooltip(fn (?string $state): ?string => $state)
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('creator.name')
                     ->label('Criado por')
@@ -101,8 +112,7 @@ class ProcessStatusResource extends Resource
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\DeleteBulkAction::make()
-                        ->action(fn (\Illuminate\Database\Eloquent\Collection $records) => 
-                            $records->reject(fn (ProcessStatus $r) => $r->is_system)->each->delete()
+                        ->action(fn (Collection $records) => $records->reject(fn (ProcessStatus $r) => $r->is_system)->each->delete()
                         ),
                 ]),
             ])
@@ -112,9 +122,9 @@ class ProcessStatusResource extends Resource
     public static function getPages(): array
     {
         return [
-            'index'  => Pages\ListProcessStatuses::route('/'),
+            'index' => Pages\ListProcessStatuses::route('/'),
             'create' => Pages\CreateProcessStatus::route('/create'),
-            'edit'   => Pages\EditProcessStatus::route('/{record}/edit'),
+            'edit' => Pages\EditProcessStatus::route('/{record}/edit'),
         ];
     }
 }

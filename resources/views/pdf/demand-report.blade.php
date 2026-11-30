@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <title>Demanda #{{ strtoupper(substr($demand->id, 0, 8)) }} - {{ $demand->title }}</title>
+    <title>Demanda {{ $demand->code ?? '#' . strtoupper(substr($demand->id, 0, 8)) }} - {{ $demand->title }}</title>
     <style>
         @page {
             margin: 28px 32px 35px 32px;
@@ -201,7 +201,7 @@
                     </div>
                 </td>
                 <td class="header-meta" style="width: 30%;">
-                    <div class="demand-badge-id">#{{ strtoupper(substr($demand->id, 0, 8)) }}</div>
+                    <div class="demand-badge-id">{{ $demand->code ?? '#' . strtoupper(substr($demand->id, 0, 8)) }}</div>
                     <div class="emission-date">Emissão: {{ now()->format('d/m/Y H:i:s') }}</div>
                     <div style="font-size: 8.5px; color: #94a3b8; word-break: break-all;">UUID: {{ $demand->id }}</div>
                 </td>
@@ -234,7 +234,7 @@
                     <span class="label">Macroprocesso</span>
                     <span class="value">
                         @if($demand->entity && $demand->entity->macroprocess)
-                            <strong>{{ $demand->entity->macroprocess->acronym }}</strong> - {{ $demand->entity->macroprocess->name }}
+                            {{ $demand->entity->macroprocess->full_display_name }}
                         @else
                             —
                         @endif
@@ -254,7 +254,7 @@
                 </td>
                 <td>
                     <span class="label">Projeto</span>
-                    <span class="value">{{ $demand->project?->name ?? '—' }}</span>
+                    <span class="value">{{ $demand->project?->display_name ?? '—' }}</span>
                 </td>
             </tr>
         </table>
@@ -295,9 +295,9 @@
                 </td>
                 <td style="width: 25%;">
                     <span class="label">Prazo Limite (SLA)</span>
-                    <span class="value" style="font-weight: 700; color: {{ $demand->sla_due_at && $demand->sla_due_at->isPast() && $demand->status?->value === 'ACTIVE' ? '#b91c1c' : '#0f172a' }};">
-                        @if($demand->sla_due_at)
-                            {{ $demand->sla_due_at->format('d/m/Y H:i') }}
+                    <span class="value" style="font-weight: 700; color: {{ $demand->deadline && $demand->deadline->isPast() && $demand->status?->value === 'ACTIVE' ? '#b91c1c' : '#0f172a' }};">
+                        @if($demand->deadline)
+                            {{ $demand->deadline->format('d/m/Y H:i') }}
                         @elseif($demand->entity && $demand->entity->sla_hours)
                             {{ $demand->entity->sla_hours }}h (~{{ round($demand->entity->sla_hours / 24, 1) }} dias)
                         @else
@@ -326,7 +326,16 @@
     </div>
 
     <!-- SEÇÃO 5: CAMPOS CUSTOMIZADOS DO PROCESSO (METADADOS) -->
-    @if($demand->fieldValues && $demand->fieldValues->isNotEmpty())
+    @php
+        $currentFieldIds = $demand->entity ? $demand->entity->fields()->pluck('custom_fields.id')->all() : [];
+        // Campo que saiu do formulário só aparece quando tem valor preenchido
+        $visibleFieldValues = ($demand->fieldValues ?? collect())->filter(
+            fn ($fv) => $fv->customField
+                && (($canViewMoney ?? false) || $fv->customField->field_type !== \App\Enums\FieldTypeEnum::CURRENCY)
+                && (in_array($fv->custom_field_id, $currentFieldIds, true) || filled($fv->value))
+        );
+    @endphp
+    @if($visibleFieldValues->isNotEmpty())
     <div class="section">
         <div class="section-title">5. Formulário do Processo (Campos Customizados)</div>
         <table class="grid-table">
@@ -337,20 +346,19 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach($demand->fieldValues as $fieldVal)
+                @foreach($visibleFieldValues as $fieldVal)
                     @if($fieldVal->customField)
                     <tr>
                         <td style="background-color: #fafafa;">
                             <strong>{{ $fieldVal->customField->name }}</strong>
+                            @if(! in_array($fieldVal->custom_field_id, $currentFieldIds, true))
+                                <span style="font-size: 8.5px; color: #b45309;">(fora do formulário atual)</span>
+                            @endif
                             <div style="font-size: 8.5px; color: #94a3b8;">{{ $fieldVal->customField->key }}</div>
                         </td>
                         <td>
                             @php
-                                $val = $fieldVal->value;
-                                $decoded = json_decode($val, true);
-                                if (is_array($decoded)) {
-                                    $val = implode(', ', $decoded);
-                                }
+                                $val = app(\App\Services\CustomFieldValueFormatter::class)->format($fieldVal->customField, $fieldVal->value, '');
                             @endphp
                             {{ $val ?: '—' }}
                         </td>
@@ -399,7 +407,7 @@
 
     <!-- SEÇÃO 7: RELATOS DE TRATAMENTO (HISTÓRICO DE COMENTÁRIOS) -->
     <div class="section">
-        <div class="section-title">7. Histórico de Tratamentos e Relatos</div>
+        <div class="section-title">7. Histórico de Comentários</div>
         @if($demand->comments && $demand->comments->isNotEmpty())
             <table class="grid-table">
                 <thead>
@@ -436,7 +444,7 @@
         <table class="grid-table">
             <thead>
                 <tr>
-                    <th style="width: 15%;">Código</th>
+                    <th style="width: 15%;">Número</th>
                     <th style="width: 45%;">Título</th>
                     <th style="width: 20%;">Situação</th>
                     <th style="width: 20%;">Responsável</th>
@@ -445,7 +453,7 @@
             <tbody>
                 @foreach($demand->children as $child)
                 <tr>
-                    <td><strong>#{{ strtoupper(substr($child->id, 0, 8)) }}</strong></td>
+                    <td><strong>{{ $child->code ?? '#' . strtoupper(substr($child->id, 0, 8)) }}</strong></td>
                     <td>{{ $child->title }}</td>
                     <td>{{ $child->processStatus?->name ?? '—' }}</td>
                     <td>{{ $child->assignee?->name ?? 'Não atribuído' }}</td>

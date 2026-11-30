@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\CustomRecordResource\Pages;
 use App\Filament\Resources\CustomRecordResource\RelationManagers;
 use App\Models\CustomRecord;
+use App\Services\CustomFieldComponentFactory;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -93,40 +94,20 @@ class CustomRecordResource extends Resource
             $typeId = $form->getRecord()->custom_record_type_id;
         }
 
-        $schema = [];
+        $schema = [
+            Forms\Components\Placeholder::make('code_placeholder')
+                ->label('Número:')
+                ->content(fn ($record) => $record?->code ?? 'NOVO'),
+        ];
+
         if ($typeId) {
             $type = \App\Models\CustomRecordType::with('fields')->find($typeId);
             if ($type) {
+                $fieldFactory = app(CustomFieldComponentFactory::class);
+
                 foreach ($type->fields as $field) {
-                    $key = "data_json.{$field->key}";
-                    $component = match ($field->field_type) {
-                        \App\Enums\FieldTypeEnum::TEXT     => Forms\Components\TextInput::make($key),
-                        \App\Enums\FieldTypeEnum::TEXTAREA => Forms\Components\Textarea::make($key)->rows(3),
-                        \App\Enums\FieldTypeEnum::NUMBER   => Forms\Components\TextInput::make($key)->numeric(),
-                        \App\Enums\FieldTypeEnum::DATE     => Forms\Components\DatePicker::make($key),
-                        \App\Enums\FieldTypeEnum::SELECT   => Forms\Components\Select::make($key)
-                            ->options($field->options_json
-                                ? array_combine($field->options_json, $field->options_json)
-                                : []),
-                        \App\Enums\FieldTypeEnum::RADIO    => Forms\Components\Radio::make($key)
-                            ->options($field->options_json
-                                ? array_combine($field->options_json, $field->options_json)
-                                : []),
-                        \App\Enums\FieldTypeEnum::CHECKBOX => Forms\Components\Toggle::make($key),
-                        \App\Enums\FieldTypeEnum::EMAIL    => Forms\Components\TextInput::make($key)->email(),
-                        default                            => Forms\Components\TextInput::make($key),
-                    };
-
-                    $component->label($field->name)
-                              ->required($field->is_required);
-
-                    if (method_exists($component, 'placeholder') && $field->placeholder) {
-                        $component->placeholder($field->placeholder);
-                    }
-
-                    if ($field->default_value) {
-                        $component->default($field->default_value);
-                    }
+                    $component = $fieldFactory->make($field, "data_json.{$field->key}")
+                        ->required($field->is_required);
 
                     $schema[] = $component;
                 }
@@ -141,16 +122,34 @@ class CustomRecordResource extends Resource
         $livewire = $table->getLivewire();
         $typeId = property_exists($livewire, 'type_id') ? $livewire->type_id : static::getTypeId();
         
-        $columns = [];
+        $columns = [
+            Tables\Columns\TextColumn::make('code')
+                ->label('Número')
+                ->searchable()
+                ->sortable(),
+        ];
 
         if ($typeId) {
             $type = \App\Models\CustomRecordType::with('fields')->find($typeId);
             if ($type) {
-                foreach ($type->fields->take(4) as $field) {
-                    $columns[] = Tables\Columns\TextColumn::make("data_json.{$field->key}")
+                $visibleFields = $type->fields->reject(
+                    fn ($field) => app(\App\Services\MoneyFieldVisibility::class)->isHiddenFor(auth()->user(), $field, $type)
+                );
+
+                foreach ($visibleFields->take(4) as $field) {
+                    $isLookup = $field->field_type === \App\Enums\FieldTypeEnum::COMBO;
+
+                    // O valor de um vínculo é um UUID: buscar/ordenar por ele não faz sentido
+                    $column = Tables\Columns\TextColumn::make("data_json.{$field->key}")
                         ->label($field->name)
-                        ->searchable()
-                        ->sortable();
+                        ->searchable(! $isLookup)
+                        ->sortable(! $isLookup);
+
+                    if ($isLookup || $field->field_type === \App\Enums\FieldTypeEnum::CURRENCY) {
+                        $column->formatStateUsing(fn ($state) => app(\App\Services\CustomFieldValueFormatter::class)->format($field, $state));
+                    }
+
+                    $columns[] = $column;
                 }
             }
         }

@@ -7,6 +7,7 @@ use App\Models\Demand;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Gate;
 
 class DemandDeadlineNotification extends Notification
 {
@@ -33,8 +34,12 @@ class DemandDeadlineNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
-        $demandUrl = DemandResource::getUrl('edit', ['record' => $this->demand]);
-        $shortId = strtoupper(substr($this->demand->id, 0, 8));
+        // Quem não pode editar nesta situação receberia 403 no link de edição
+        $demandUrl = DemandResource::getUrl(
+            Gate::forUser($notifiable)->allows('update', $this->demand) ? 'edit' : 'view',
+            ['record' => $this->demand],
+        );
+        $code = $this->demand->code ?: '#' . strtoupper(substr($this->demand->id, 0, 8));
         $slaFormatted = $this->demand->sla_due_at ? $this->demand->sla_due_at->format('d/m/Y H:i') : 'Data não definida';
 
         $mailMessage = new MailMessage();
@@ -42,37 +47,34 @@ class DemandDeadlineNotification extends Notification
         switch ($this->type) {
             case 'tomorrow':
                 $mailMessage
-                    ->subject("⏳ Demanda vencendo AMANHÃ: #{$shortId} - {$this->demand->title}")
+                    ->subject("⏳ Demanda vencendo AMANHÃ: {$code} - {$this->demand->title}")
                     ->greeting('Olá, ' . explode(' ', $notifiable->name)[0] . '!')
-                    ->line("A demanda **{$this->demand->title}** (#{$shortId}) vencerá **amanhã**.")
+                    ->line("A demanda **{$this->demand->title}** ([{$code}]({$demandUrl})) vencerá **amanhã**.")
                     ->line("**Data limite (SLA):** {$slaFormatted}")
                     ->line('Este é um lembrete preventivo para que as atividades possam ser finalizadas dentro do prazo planejado.')
-                    ->action('Abrir Demanda no Sistema', $demandUrl)
-                    ->line('Link direto para acesso: ' . $demandUrl);
+                    ->action('Acessar demanda', $demandUrl);
                 break;
 
             case 'today':
                 $mailMessage
-                    ->subject("⏳ Atenção: Demanda vence HOJE: #{$shortId} - {$this->demand->title}")
+                    ->subject("⏳ Atenção: Demanda vence HOJE: {$code} - {$this->demand->title}")
                     ->greeting('Olá, ' . explode(' ', $notifiable->name)[0] . '!')
-                    ->line("A demanda **{$this->demand->title}** (#{$shortId}) **vence HOJE**.")
+                    ->line("A demanda **{$this->demand->title}** ([{$code}]({$demandUrl})) **vence HOJE**.")
                     ->line("**Data limite (SLA):** {$slaFormatted}")
                     ->line('Por favor, priorize o atendimento para evitar atrasos no cumprimento do SLA.')
-                    ->action('Abrir Demanda no Sistema', $demandUrl)
-                    ->line('Link direto para acesso: ' . $demandUrl);
+                    ->action('Acessar demanda', $demandUrl);
                 break;
 
             case 'overdue':
             default:
                 $daysText = $this->daysOverdue > 1 ? "há {$this->daysOverdue} dias" : 'há 1 dia';
                 $mailMessage
-                    ->subject("⚠️ Demanda VENCIDA ({$daysText}): #{$shortId} - {$this->demand->title}")
+                    ->subject("⚠️ Demanda VENCIDA ({$daysText}): {$code} - {$this->demand->title}")
                     ->greeting('Olá, ' . explode(' ', $notifiable->name)[0] . '!')
-                    ->line("A demanda **{$this->demand->title}** (#{$shortId}) está **VENCIDA** {$daysText}.")
+                    ->line("A demanda **{$this->demand->title}** ([{$code}]({$demandUrl})) está **VENCIDA** {$daysText}.")
                     ->line("**Data de vencimento original:** {$slaFormatted}")
                     ->line('Ela continua aberta e pendente no sistema. Solicitamos atenção para concluir o atendimento ou atualizar a situação com urgência.')
-                    ->action('Abrir Demanda no Sistema', $demandUrl)
-                    ->line('Link direto para acesso: ' . $demandUrl);
+                    ->action('Acessar demanda', $demandUrl);
                 break;
         }
 

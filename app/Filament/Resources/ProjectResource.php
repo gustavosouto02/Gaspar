@@ -2,26 +2,33 @@
 
 namespace App\Filament\Resources;
 
-use App\Filament\Resources\ProjectResource\Pages;
-use App\Filament\Resources\ProjectResource\RelationManagers;
+use App\Enums\SatisfactionRatingEnum;
 use App\Filament\Resources\Concerns\CustomFieldsRelationManager;
+use App\Filament\Resources\Concerns\HasRecordTypeLabel;
+use App\Filament\Resources\ProjectResource\Pages;
+use App\Models\ProcessStatus;
 use App\Models\Project;
+use App\Models\User;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 class ProjectResource extends Resource
 {
+    use HasRecordTypeLabel;
+
     protected static ?string $model = Project::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-briefcase';
+
     protected static ?string $navigationLabel = 'Projetos';
+
     protected static ?string $modelLabel = 'Projeto';
+
     protected static ?string $pluralModelLabel = 'Projetos';
+
     protected static ?string $navigationGroup = 'Cadastros';
 
     public static function form(Form $form): Form
@@ -35,54 +42,27 @@ class ProjectResource extends Resource
                                 Forms\Components\Group::make()
                                     ->schema([
                                         Forms\Components\Placeholder::make('id_label')
-                                            ->label('Projeto número:')
-                                            ->content(fn ($record) => $record ? '#' . strtoupper(substr($record->id, 0, 8)) : 'NOVO'),
+                                            ->label('Número:')
+                                            ->content(fn ($record) => $record ? ($record->number ?? '#'.strtoupper(substr($record->id, 0, 8))) : 'NOVO'),
 
                                         Forms\Components\Placeholder::make('created_at_label')
                                             ->label('Data de criação:')
                                             ->content(fn ($record) => $record ? $record->created_at->format('d/m/Y') : '-'),
 
-                                        Forms\Components\Select::make('entity_id')
-                                            ->label('Processo:')
-                                            ->options(fn () => \App\Models\CustomEntity::with('macroprocess')->where('is_active', true)->get()->pluck('full_display_name', 'id'))
-                                            ->searchable()
-                                            ->required()
-                                            ->live()
-                                            ->afterStateUpdated(function (Forms\Set $set, $state) {
-                                                if ($state) {
-                                                    $entity = \App\Models\CustomEntity::find($state);
-                                                    if ($entity) {
-                                                        $nova = $entity->processStatuses()->where('system_key', 'new')->first()
-                                                                ?? $entity->processStatuses()->orderBy('display_order')->first();
-                                                        $set('process_status_id', $nova?->id);
-                                                    } else {
-                                                        $set('process_status_id', null);
-                                                    }
-                                                } else {
-                                                    $set('process_status_id', null);
-                                                }
-                                            }),
-
                                         Forms\Components\Select::make('process_status_id')
                                             ->label('Situação:')
-                                            ->options(function (\Filament\Forms\Get $get) {
-                                                $entityId = $get('entity_id');
-                                                if (! $entityId) return [];
-                                                $entity = \App\Models\CustomEntity::find($entityId);
-                                                if (! $entity) return [];
-                                                return $entity->processStatuses()->pluck('name', 'process_statuses.id');
-                                            })
+                                            ->options(fn () => ProcessStatus::orderBy('name')->pluck('name', 'id'))
                                             ->searchable()
+                                            ->preload()
                                             ->required()
-                                            ->live()
-                                            ->placeholder('Selecione primeiro o processo...'),
-                                            
+                                            ->placeholder('Selecione a situação...'),
+
                                         Forms\Components\Select::make('client_id')
                                             ->label('Cliente:')
                                             ->relationship('client', 'name')
                                             ->searchable()
                                             ->preload()
-                                            ->nullable(),
+                                            ->required(),
                                     ]),
 
                                 Forms\Components\Group::make()
@@ -94,7 +74,7 @@ class ProjectResource extends Resource
                                         Forms\Components\Placeholder::make('end_date_forecast_label')
                                             ->label('Previsão de conclusão:')
                                             ->content(fn ($record) => $record && $record->end_date_forecast ? $record->end_date_forecast->format('d/m/Y') : '-'),
-                                            
+
                                         Forms\Components\Placeholder::make('updated_at_label')
                                             ->label('Última atualização:')
                                             ->content(fn ($record) => $record ? $record->updated_at->format('d/m/Y') : '-'),
@@ -108,12 +88,18 @@ class ProjectResource extends Resource
 
                                         Forms\Components\Placeholder::make('sponsor_evaluation_label')
                                             ->label('Avaliação do Sponsor:')
-                                            ->content(fn ($record) => $record && $record->sponsor_evaluation ? $record->sponsor_evaluation : '-'),
+                                            ->content(fn ($record) => $record && $record->sponsor_rating ? $record->sponsor_rating->label() : '-'),
                                     ]),
                             ]),
-                            
+
+                        Forms\Components\TextInput::make('acronym')
+                            ->label('Sigla do projeto:')
+                            ->required()
+                            ->maxLength(20)
+                            ->columnSpanFull(),
+
                         Forms\Components\TextInput::make('name')
-                            ->label('Título:')
+                            ->label('Nome do projeto:')
                             ->required()
                             ->maxLength(255)
                             ->columnSpanFull(),
@@ -123,24 +109,29 @@ class ProjectResource extends Resource
                     ->schema([
                         Forms\Components\Select::make('contact_name')
                             ->label('Contato')
-                            ->options(\App\Models\User::pluck('name', 'name'))
-                            ->searchable(),
+                            ->options(User::pluck('name', 'name'))
+                            ->searchable()
+                            ->required(),
                         Forms\Components\Select::make('manager_name')
                             ->label('Gerente')
-                            ->options(\App\Models\User::pluck('name', 'name'))
-                            ->searchable(),
+                            ->options(User::pluck('name', 'name'))
+                            ->searchable()
+                            ->required(),
                         Forms\Components\Select::make('sponsor_name')
                             ->label('Sponsor')
-                            ->options(\App\Models\User::pluck('name', 'name'))
-                            ->searchable(),
+                            ->options(User::pluck('name', 'name'))
+                            ->searchable()
+                            ->required(),
                         Forms\Components\Select::make('scrum_master_name')
                             ->label('Scrum Master')
-                            ->options(\App\Models\User::pluck('name', 'name'))
-                            ->searchable(),
+                            ->options(User::pluck('name', 'name'))
+                            ->searchable()
+                            ->required(),
                         Forms\Components\Select::make('product_owner_name')
                             ->label('Product Owner')
-                            ->options(\App\Models\User::pluck('name', 'name'))
-                            ->searchable(),
+                            ->options(User::pluck('name', 'name'))
+                            ->searchable()
+                            ->required(),
                     ])->columns(2),
 
                 Forms\Components\Section::make('Financeiro e Avaliação')
@@ -148,20 +139,26 @@ class ProjectResource extends Resource
                         Forms\Components\TextInput::make('budget')
                             ->label('Orçamento (R$)')
                             ->numeric()
+                            ->required()
                             ->prefix('R$'),
                         Forms\Components\TextInput::make('spent')
                             ->label('Despendido (R$)')
                             ->numeric()
                             ->prefix('R$'),
-                        Forms\Components\TextInput::make('sponsor_evaluation')
+                        Forms\Components\Select::make('sponsor_rating')
                             ->label('Avaliação do Sponsor')
-                            ->maxLength(255),
+                            ->options(SatisfactionRatingEnum::options()),
+                        Forms\Components\Textarea::make('sponsor_comment')
+                            ->label('Comentário da avaliação')
+                            ->rows(3)
+                            ->columnSpanFull(),
                     ])->columns(3),
 
                 Forms\Components\Section::make('Detalhes')
                     ->schema([
                         Forms\Components\Textarea::make('description')
                             ->label('Descrição:')
+                            ->required()
                             ->columnSpanFull(),
                         Forms\Components\FileUpload::make('attachments')
                             ->label('Anexos:')
@@ -180,7 +177,7 @@ class ProjectResource extends Resource
                             ->label('Registrar Demanda')
                             ->icon('heroicon-m-plus')
                             ->color('warning')
-                            ->url(fn ($record) => $record ? \App\Filament\Resources\DemandResource::getUrl('create', ['project_id' => $record->id]) : null)
+                            ->url(fn ($record) => $record ? DemandResource::getUrl('create', ['project_id' => $record->id]) : null),
                     ])
                     ->schema([
                         Forms\Components\ViewField::make('project_demands')
@@ -190,7 +187,7 @@ class ProjectResource extends Resource
                     ->visible(fn ($record) => $record !== null)
                     ->collapsible(),
 
-                Forms\Components\Section::make('Tratamento')
+                Forms\Components\Section::make('Comentários:')
                     ->schema([
                         Forms\Components\ViewField::make('treatments_timeline')
                             ->view('filament.forms.components.project-timeline')
@@ -208,22 +205,27 @@ class ProjectResource extends Resource
     {
         return $table
             ->columns([
-                Tables\Columns\TextColumn::make('id')
+                Tables\Columns\TextColumn::make('number')
                     ->label('Número')
-                    ->searchable(),
+                    ->searchable()
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('name')
-                    ->label('Título')
-                    ->searchable(query: fn ($query, string $search) => $query->where(fn ($q) => 
-                        $q->where('name', 'like', "%{$search}%")
-                          ->orWhere('description', 'like', "%{$search}%")
-                          ->orWhere('custom_data', 'like', "%{$search}%")
+                    ->label('Nome do projeto')
+                    ->formatStateUsing(fn ($record) => $record->display_name)
+                    ->searchable(query: fn ($query, string $search) => $query->where(
+                        fn ($q) => $q->where('name', 'like', "%{$search}%")
+                            ->orWhere('acronym', 'like', "%{$search}%")
+                            ->orWhere('number', 'like', "%{$search}%")
+                            ->orWhere('description', 'like', "%{$search}%")
+                            ->orWhere('custom_data', 'like', "%{$search}%")
                     )),
                 Tables\Columns\TextColumn::make('client.name')
                     ->label('Cliente')
                     ->sortable(),
-                Tables\Columns\TextColumn::make('status')
+                Tables\Columns\TextColumn::make('processStatus.name')
                     ->label('Situação')
-                    ->searchable(),
+                    ->searchable()
+                    ->sortable(),
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Ativo')
                     ->boolean(),

@@ -7,6 +7,7 @@ use App\Enums\UserRoleEnum;
 use App\Filament\Resources\CustomEntityResource;
 use App\Models\FieldPermission;
 use App\Models\ProcessRole;
+use App\Services\ProcessVersioningService;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
@@ -28,7 +29,7 @@ class ManageFieldPermissions extends Page
     public ?string $roleId = null;
 
     /**
-     * matrix[custom_field_id][process_status_id] = permission ('' = padrão/herdar)
+     * matrix[custom_field_id][process_status_id] = permission (default: READONLY)
      *
      * @var array<string, array<string, string>>
      */
@@ -53,7 +54,20 @@ class ManageFieldPermissions extends Page
 
     public function getHeading(): string
     {
-        return "Permissões de Campos — {$this->record->name}";
+        $version = ($this->record->version ?? 1) > 1 ? " ({$this->record->version_label})" : '';
+
+        return "Permissões de Campos — {$this->record->name}{$version}";
+    }
+
+    /** Versão com demandas (ou antiga): a grade é somente leitura */
+    public function getIsLockedProperty(): bool
+    {
+        return app(ProcessVersioningService::class)->isStructureLocked($this->record);
+    }
+
+    public function getLockedMessageProperty(): ?string
+    {
+        return app(ProcessVersioningService::class)->lockedMessage($this->record);
     }
 
     /**
@@ -107,31 +121,41 @@ class ManageFieldPermissions extends Page
                         && $r->process_status_id === $status->id
                 );
 
-                $this->matrix[$field->id][$status->id] = $row?->permission?->value ?? '';
+                $this->matrix[$field->id][$status->id] = $row?->permission?->value ?? FieldPermissionEnum::READONLY->value;
             }
         }
     }
 
     /**
-     * Salva a grade do papel selecionado em lote; célula "Padrão" remove a linha
+     * Salva a grade do papel selecionado em lote
      */
     public function save(): void
     {
+        // Garantia no servidor: com a estrutura travada nada é gravado
+        if ($this->isLocked) {
+            Notification::make()
+                ->title('Permissões travadas')
+                ->body($this->lockedMessage)
+                ->danger()
+                ->send();
+
+            return;
+        }
+
         DB::transaction(function () {
             foreach ($this->matrix as $fieldId => $byStatus) {
                 foreach ($byStatus as $statusId => $permission) {
                     $keys = [
-                        'entity_id'         => $this->record->id,
-                        'custom_field_id'   => $fieldId,
+                        'entity_id' => $this->record->id,
+                        'custom_field_id' => $fieldId,
                         'process_status_id' => $statusId,
-                        'process_role_id'   => $this->roleId,
+                        'process_role_id' => $this->roleId,
                     ];
 
-                    if ($permission === '') {
-                        FieldPermission::where($keys)->delete();
-                    } else {
-                        FieldPermission::updateOrCreate($keys, ['permission' => $permission]);
-                    }
+                    FieldPermission::updateOrCreate(
+                        $keys,
+                        ['permission' => $permission ?: FieldPermissionEnum::READONLY->value]
+                    );
                 }
             }
         });

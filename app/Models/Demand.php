@@ -2,25 +2,44 @@
 
 namespace App\Models;
 
+use App\Concerns\HasSequentialCode;
 use App\Concerns\LogsActivity;
 use App\Enums\DemandPriorityEnum;
 use App\Enums\DemandStatusEnum;
+use App\Enums\FieldTypeEnum;
+use App\Enums\SatisfactionRatingEnum;
+use App\Services\MoneyFieldVisibility;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
+/**
+ * @property Carbon|null $last_deadline_alert_date
+ * @property Carbon|null $sla_due_at
+ * @property Carbon|null $completed_at
+ * @property-read Carbon|null $deadline
+ */
 class Demand extends Model
 {
-    use HasFactory, HasUuids, LogsActivity;
+    use HasFactory, HasSequentialCode, HasUuids, LogsActivity;
+
+    protected string $sequentialCodePrefix = 'DEM';
+
+    protected string $sequentialCodeColumn = 'code';
 
     protected $fillable = [
+        'code',
         'entity_id',
         'process_status_id',
         'client_id',
         'project_id',
+        'supplier_id',
         'requested_by',
         'assigned_to',
         'created_by',
@@ -40,15 +59,15 @@ class Demand extends Model
     ];
 
     protected $casts = [
-        'status'                    => DemandStatusEnum::class,
-        'priority'                  => DemandPriorityEnum::class,
-        'satisfaction_rating'       => \App\Enums\SatisfactionRatingEnum::class,
+        'status' => DemandStatusEnum::class,
+        'priority' => DemandPriorityEnum::class,
+        'satisfaction_rating' => SatisfactionRatingEnum::class,
         'satisfaction_evaluated_at' => 'datetime',
-        'sla_due_at'                => 'datetime',
-        'last_deadline_alert_date'  => 'date',
-        'started_at'                => 'datetime',
-        'completed_at'              => 'datetime',
-        'attachments'               => 'array',
+        'sla_due_at' => 'datetime',
+        'last_deadline_alert_date' => 'date',
+        'started_at' => 'datetime',
+        'completed_at' => 'datetime',
+        'attachments' => 'array',
     ];
 
     public function newUniqueId(): string
@@ -59,14 +78,70 @@ class Demand extends Model
     protected static function booted(): void
     {
         static::creating(function (Demand $demand) {
-            // Se o processo possuir sla_hours configurado e o prazo não foi definido manualmente, calcula automaticamente
-            if (empty($demand->sla_due_at) && ! empty($demand->entity_id)) {
-                $entity = $demand->entity ?? CustomEntity::find($demand->entity_id);
-                if ($entity && $entity->sla_hours) {
-                    $demand->sla_due_at = now()->addHours($entity->sla_hours);
+            // Se o processo possuir sla_hours configurado e o prazo não foi definido manualmente, calcula automaticamente.
+            // O SLA corre a partir do envio: rascunho nasce sem prazo
+            if ($demand->status !== DemandStatusEnum::DRAFT && empty($demand->sla_due_at)) {
+                $demand->sla_due_at = static::slaDeadlineFor($demand->entity_id);
+            }
+        });
+
+        static::updating(function (Demand $demand) {
+            // Transição automática para Avaliada quando a nota de avaliação é informada e a demanda está encerrada
+            if ($demand->isDirty('satisfaction_rating') && ! empty($demand->satisfaction_rating)) {
+                $isClosed = $demand->status === DemandStatusEnum::CLOSED
+                    || $demand->processStatus?->isClosed();
+
+                if ($isClosed) {
+                    $evaluatedStatus = ProcessStatus::findBySystemKey('evaluated');
+                    if ($evaluatedStatus) {
+                        $demand->process_status_id = $evaluatedStatus->id;
+                        $demand->status = DemandStatusEnum::EVALUATED;
+                    }
+                    if (empty($demand->satisfaction_evaluated_at)) {
+                        $demand->satisfaction_evaluated_at = now();
+                    }
                 }
             }
         });
+    }
+
+    /** Prazo SLA contado a partir de $from (padrão: agora); null quando o processo não tem sla_hours */
+    public static function slaDeadlineFor(?string $entityId, ?Carbon $from = null): ?Carbon
+    {
+        $hours = $entityId ? CustomEntity::find($entityId)?->sla_hours : null;
+
+        return $hours ? ($from ?? now())->copy()->addHours($hours) : null;
+    }
+
+    /**
+     * Prazo a exibir: rascunho não tem prazo, mesmo que tenha um `sla_due_at` antigo gravado.
+     */
+    public function getDeadlineAttribute(): ?Carbon
+    {
+        return $this->status === DemandStatusEnum::DRAFT ? null : $this->sla_due_at;
+    }
+
+    /** Subdemanda só sob demanda principal (um único nível) e ainda não finalizada */
+    public function acceptsSubdemands(): bool
+    {
+        $finished = [
+            DemandStatusEnum::CLOSED,
+            DemandStatusEnum::CANCELED,
+            DemandStatusEnum::EVALUATED,
+            DemandStatusEnum::COMPLETED,
+        ];
+
+        return $this->parent_demand_id === null
+            && ! in_array($this->status, $finished, true)
+            && ! $this->processStatus?->isClosed()
+            && ! $this->processStatus?->isCanceled()
+            && ! $this->processStatus?->isEvaluated();
+    }
+
+    /** Só quem salvou o rascunho pode enviá-lo (vale inclusive para ADMIN) */
+    public function canBeSubmittedBy(User $user): bool
+    {
+        return (string) ($this->created_by ?? $this->requested_by) === (string) $user->id;
     }
 
     /** Processo (CustomEntity) */
@@ -85,6 +160,12 @@ class Demand extends Model
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class, 'client_id');
+    }
+
+    /** Fornecedor (nulo = "Não atua") */
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class, 'supplier_id');
     }
 
     /** Projeto */
@@ -135,11 +216,37 @@ class Demand extends Model
         return $this->hasMany(DemandFieldValue::class);
     }
 
-    /** Verifica se a demanda pode ser concluída (sem subdemandas abertas) */
+    /** Verifica se a demanda pode ser concluída (sem subdemandas pendentes) */
     public function canBeCompleted(): bool
     {
-        return ! $this->children()
-            ->where('status', DemandStatusEnum::ACTIVE->value)
+        return ! $this->hasPendingChildren();
+    }
+
+    /**
+     * Todos os usuários envolvidos no processo da demanda: demandante,
+     * responsável atual e membros do processo (entidade), sem duplicatas.
+     *
+     * @return Collection<int, User>
+     */
+    public function processParticipants(): Collection
+    {
+        $memberUsers = ProcessMember::where('entity_id', $this->entity_id)
+            ->with('user')
+            ->get()
+            ->pluck('user');
+
+        return collect([$this->requester, $this->assignee])
+            ->merge($memberUsers)
+            ->filter()
+            ->unique('id')
+            ->values();
+    }
+
+    /** Verifica se há subdemandas pendentes (ativas ou em rascunho) */
+    public function hasPendingChildren(): bool
+    {
+        return $this->children()
+            ->whereIn('status', [DemandStatusEnum::ACTIVE->value, DemandStatusEnum::DRAFT->value])
             ->exists();
     }
 
@@ -151,13 +258,14 @@ class Demand extends Model
     {
         if (! $this->process_status_id) {
             $this->updateQuietly(['assigned_to' => null]);
+
             return;
         }
 
         $transitions = StatusTransition::where('entity_id', $this->entity_id)
             ->where(function ($q) {
                 $q->whereNull('from_status_id')
-                  ->orWhere('from_status_id', $this->process_status_id);
+                    ->orWhere('from_status_id', $this->process_status_id);
             })
             ->where('to_status_id', '!=', $this->process_status_id)
             ->get();
@@ -167,21 +275,29 @@ class Demand extends Model
         // Se não houver próximas transições, a demanda chegou ao fim do fluxo
         if ($transitions->isEmpty()) {
             $updates['assigned_to'] = null;
-            if ($this->status !== DemandStatusEnum::COMPLETED) {
-                $updates['status']       = DemandStatusEnum::COMPLETED;
+            // Demanda já encerrada/cancelada/avaliada mantém o status: "Concluída"
+            // só vale para fim de fluxo numa situação que não encerra a demanda
+            $alreadyFinished = in_array($this->status, [
+                DemandStatusEnum::CLOSED,
+                DemandStatusEnum::CANCELED,
+                DemandStatusEnum::EVALUATED,
+            ], true);
+            if (! $alreadyFinished && $this->status !== DemandStatusEnum::COMPLETED) {
+                $updates['status'] = DemandStatusEnum::COMPLETED;
                 $updates['completed_at'] = now();
             }
             $this->updateQuietly($updates);
+
             return;
         } else {
             // Se houver transições e estava concluída, reabre
             if ($this->status === DemandStatusEnum::COMPLETED) {
-                $updates['status']       = DemandStatusEnum::ACTIVE;
+                $updates['status'] = DemandStatusEnum::ACTIVE;
                 $updates['completed_at'] = null;
             }
         }
 
-        $roleIds        = [];
+        $roleIds = [];
         $allowRequester = false;
 
         foreach ($transitions as $transition) {
@@ -202,7 +318,10 @@ class Demand extends Model
             if ($this->requested_by !== $this->assigned_to) {
                 $updates['assigned_to'] = $this->requested_by;
             }
-            if (! empty($updates)) $this->updateQuietly($updates);
+            if (! empty($updates)) {
+                $this->updateQuietly($updates);
+            }
+
             return;
         }
 
@@ -225,7 +344,7 @@ class Demand extends Model
     }
 
     /**
-     * Verifica se o usuário logado tem permissão para disparar alguma 
+     * Verifica se o usuário logado tem permissão para disparar alguma
      * transição a partir da situação atual da demanda.
      */
     public function canBeTransitionedBy(User $user): bool
@@ -237,7 +356,7 @@ class Demand extends Model
         $transitions = StatusTransition::where('entity_id', $this->entity_id)
             ->where(function ($q) {
                 $q->whereNull('from_status_id')
-                  ->orWhere('from_status_id', $this->process_status_id);
+                    ->orWhere('from_status_id', $this->process_status_id);
             })
             ->get();
 
@@ -251,7 +370,7 @@ class Demand extends Model
     }
 
     /**
-     * Retorna uma string descrevendo quem são os responsáveis atuais 
+     * Retorna uma string descrevendo quem são os responsáveis atuais
      * com base nas transições de status da etapa atual.
      */
     public function getCurrentResponsiblesAttribute(): string
@@ -263,7 +382,7 @@ class Demand extends Model
         $transitions = StatusTransition::where('entity_id', $this->entity_id)
             ->where(function ($q) {
                 $q->whereNull('from_status_id')
-                  ->orWhere('from_status_id', $this->process_status_id);
+                    ->orWhere('from_status_id', $this->process_status_id);
             })
             ->get();
 
@@ -280,10 +399,10 @@ class Demand extends Model
                 return 'Qualquer membro do processo';
             }
             if (in_array('__requester__', $roles)) {
-                $labels->push('Demandante (' . ($this->requester?->name ?? '?') . ')');
+                $labels->push('Demandante ('.($this->requester?->name ?? '?').')');
             }
             if (in_array('__assignee__', $roles)) {
-                $labels->push('Responsável atual (' . ($this->assignee?->name ?? '?') . ')');
+                $labels->push('Responsável atual ('.($this->assignee?->name ?? '?').')');
             }
             $staticRoleIds = array_merge($staticRoleIds, array_diff($roles, ['__requester__', '__assignee__']));
         }
@@ -299,7 +418,7 @@ class Demand extends Model
                     ->where('entity_id', $this->entity_id)
                     ->where('process_role_id', $role->id)
                     ->get();
-                
+
                 if ($members->isEmpty()) {
                     $labels->push("{$role->name} (Sem membros atribuídos)");
                 } else {
@@ -321,45 +440,45 @@ class Demand extends Model
         return $query->where(function ($q) use ($user) {
             $userId = $user->id;
             $q->where('requested_by', $userId)
-              ->orWhere('assigned_to', $userId)
-              ->orWhereExists(function ($query) use ($userId) {
-                  $query->select(\Illuminate\Support\Facades\DB::raw(1))
-                      ->from('status_transitions')
-                      ->whereColumn('status_transitions.entity_id', 'demands.entity_id')
-                      ->where(function ($q2) {
-                          $q2->whereColumn('status_transitions.from_status_id', 'demands.process_status_id')
-                             ->orWhereNull('status_transitions.from_status_id');
-                      })
-                      ->where(function ($q3) use ($userId) {
-                          $isSqlite = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'sqlite';
-                          if ($isSqlite) {
-                              $q3->whereNull('status_transitions.allowed_role_ids')
-                                 ->orWhere('status_transitions.allowed_role_ids', '[]')
-                                 ->orWhere('status_transitions.allowed_role_ids', '')
-                                 ->orWhereRaw("status_transitions.allowed_role_ids LIKE '%\"__requester__\"%' AND demands.requested_by = ?", [$userId])
-                                 ->orWhereRaw("status_transitions.allowed_role_ids LIKE '%\"__assignee__\"%' AND demands.assigned_to = ?", [$userId])
-                                 ->orWhereExists(function ($q4) use ($userId) {
-                                     $q4->select(\Illuminate\Support\Facades\DB::raw(1))
-                                         ->from('process_members')
-                                         ->whereColumn('process_members.entity_id', 'status_transitions.entity_id')
-                                         ->where('process_members.user_id', $userId)
-                                         ->whereRaw("status_transitions.allowed_role_ids LIKE '%' || process_members.process_role_id || '%'");
-                                 });
-                          } else {
-                              $q3->whereNull('status_transitions.allowed_role_ids')
-                                 ->orWhereRaw("JSON_LENGTH(status_transitions.allowed_role_ids) = 0")
-                                 ->orWhereRaw("JSON_CONTAINS(status_transitions.allowed_role_ids, '\"__requester__\"') AND demands.requested_by = ?", [$userId])
-                                 ->orWhereRaw("JSON_CONTAINS(status_transitions.allowed_role_ids, '\"__assignee__\"') AND demands.assigned_to = ?", [$userId])
-                                 ->orWhereExists(function ($q4) use ($userId) {
-                                      $q4->select(\Illuminate\Support\Facades\DB::raw(1))
-                                          ->from('process_members')
-                                          ->whereColumn('process_members.entity_id', 'status_transitions.entity_id')
-                                          ->where('process_members.user_id', $userId)
-                                          ->whereRaw('JSON_CONTAINS(status_transitions.allowed_role_ids, JSON_QUOTE(process_members.process_role_id))');
-                                  });
-                          }
-                      });
-              });
+                ->orWhere('assigned_to', $userId)
+                ->orWhereExists(function ($query) use ($userId) {
+                    $query->select(DB::raw(1))
+                        ->from('status_transitions')
+                        ->whereColumn('status_transitions.entity_id', 'demands.entity_id')
+                        ->where(function ($q2) {
+                            $q2->whereColumn('status_transitions.from_status_id', 'demands.process_status_id')
+                                ->orWhereNull('status_transitions.from_status_id');
+                        })
+                        ->where(function ($q3) use ($userId) {
+                            $isSqlite = DB::connection()->getDriverName() === 'sqlite';
+                            if ($isSqlite) {
+                                $q3->whereNull('status_transitions.allowed_role_ids')
+                                    ->orWhere('status_transitions.allowed_role_ids', '[]')
+                                    ->orWhere('status_transitions.allowed_role_ids', '')
+                                    ->orWhereRaw("status_transitions.allowed_role_ids LIKE '%\"__requester__\"%' AND demands.requested_by = ?", [$userId])
+                                    ->orWhereRaw("status_transitions.allowed_role_ids LIKE '%\"__assignee__\"%' AND demands.assigned_to = ?", [$userId])
+                                    ->orWhereExists(function ($q4) use ($userId) {
+                                        $q4->select(DB::raw(1))
+                                            ->from('process_members')
+                                            ->whereColumn('process_members.entity_id', 'status_transitions.entity_id')
+                                            ->where('process_members.user_id', $userId)
+                                            ->whereRaw("status_transitions.allowed_role_ids LIKE '%' || process_members.process_role_id || '%'");
+                                    });
+                            } else {
+                                $q3->whereNull('status_transitions.allowed_role_ids')
+                                    ->orWhereRaw('JSON_LENGTH(status_transitions.allowed_role_ids) = 0')
+                                    ->orWhereRaw("JSON_CONTAINS(status_transitions.allowed_role_ids, '\"__requester__\"') AND demands.requested_by = ?", [$userId])
+                                    ->orWhereRaw("JSON_CONTAINS(status_transitions.allowed_role_ids, '\"__assignee__\"') AND demands.assigned_to = ?", [$userId])
+                                    ->orWhereExists(function ($q4) use ($userId) {
+                                        $q4->select(DB::raw(1))
+                                            ->from('process_members')
+                                            ->whereColumn('process_members.entity_id', 'status_transitions.entity_id')
+                                            ->where('process_members.user_id', $userId)
+                                            ->whereRaw('JSON_CONTAINS(status_transitions.allowed_role_ids, JSON_QUOTE(process_members.process_role_id))');
+                                    });
+                            }
+                        });
+                });
         });
     }
 
@@ -383,6 +502,39 @@ class Demand extends Model
                     ->whereNull('satisfaction_rating');
             });
         });
+    }
+
+    /**
+     * Busca nos campos adicionais (`custom_data`) de um cadastro base. Quando o
+     * usuário não pode ver os valores de moeda do cadastro, a busca deixa de usar
+     * o JSON inteiro e olha só as chaves visíveis (não-moeda), para não achar a
+     * demanda por um valor que ele não enxerga.
+     */
+    protected static function searchCustomData($query, string $modelClass, string $search): void
+    {
+        $type = CustomRecordType::where('model_class', $modelClass)
+            ->where('is_system', true)
+            ->with('fields')
+            ->first();
+
+        $user = auth()->user();
+        $moneyVisibility = app(MoneyFieldVisibility::class);
+
+        $hasHiddenMoney = $type && $type->fields->contains(
+            fn ($field) => $moneyVisibility->isHiddenFor($user, $field, $type)
+        );
+
+        if (! $hasHiddenMoney) {
+            $query->orWhere('custom_data', 'like', "%{$search}%");
+
+            return;
+        }
+
+        foreach ($type->fields as $field) {
+            if ($field->field_type !== FieldTypeEnum::CURRENCY) {
+                $query->orWhere("custom_data->{$field->key}", 'like', "%{$search}%");
+            }
+        }
     }
 
     /**
@@ -410,20 +562,21 @@ class Demand extends Model
         return $query->where(function ($q) use ($search, $clean) {
             // 1. Título e Descrição
             $q->where('demands.title', 'like', "%{$search}%")
-              ->orWhere('demands.description', 'like', "%{$search}%");
+                ->orWhere('demands.description', 'like', "%{$search}%");
 
-            // 2. ID da Demanda
+            // 2. Código e ID da Demanda
             if ($clean !== '') {
-                $q->orWhere('demands.id', 'like', "%{$clean}%");
+                $q->orWhere('demands.code', 'like', "%{$clean}%")
+                    ->orWhere('demands.id', 'like', "%{$clean}%");
             }
 
             // 3. Processo e Macroprocesso (Nome e Sigla)
             $q->orWhereHas('entity', function ($eq) use ($search) {
                 $eq->where('name', 'like', "%{$search}%")
-                   ->orWhereHas('macroprocess', function ($mq) use ($search) {
-                       $mq->where('acronym', 'like', "%{$search}%")
-                          ->orWhere('name', 'like', "%{$search}%");
-                   });
+                    ->orWhereHas('macroprocess', function ($mq) use ($search) {
+                        $mq->where('acronym', 'like', "%{$search}%")
+                            ->orWhere('name', 'like', "%{$search}%");
+                    });
             });
 
             // 4. Situação
@@ -433,32 +586,49 @@ class Demand extends Model
 
             // 5. Cliente (Nome e campos adicionais custom_data)
             $q->orWhereHas('client', function ($cq) use ($search) {
-                $cq->where('name', 'like', "%{$search}%")
-                   ->orWhere('custom_data', 'like', "%{$search}%");
+                $cq->where('name', 'like', "%{$search}%");
+                static::searchCustomData($cq, Client::class, $search);
             });
 
-            // 6. Projeto (Nome e campos adicionais custom_data)
-            $q->orWhereHas('project', function ($pq) use ($search) {
-                $pq->where('name', 'like', "%{$search}%")
-                   ->orWhere('custom_data', 'like', "%{$search}%");
+            // 6. Projeto (Nome, Número e campos adicionais custom_data)
+            $q->orWhereHas('project', function ($pq) use ($search, $clean) {
+                $pq->where('name', 'like', "%{$search}%");
+                static::searchCustomData($pq, Project::class, $search);
+                if ($clean !== '') {
+                    $pq->orWhere('number', 'like', "%{$clean}%");
+                }
             });
 
             // 7. Solicitante ou Responsável
             $q->orWhereHas('requester', function ($rq) use ($search) {
                 $rq->where('name', 'like', "%{$search}%")
-                   ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('email', 'like', "%{$search}%");
             })->orWhereHas('assignee', function ($aq) use ($search) {
                 $aq->where('name', 'like', "%{$search}%")
-                   ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('email', 'like', "%{$search}%");
             });
 
             // 8. Campos Customizados da Demanda (Valores e Nomes dos Campos)
-            $q->orWhereHas('fieldValues', function ($fvq) use ($search) {
-                $fvq->where('value', 'like', "%{$search}%")
-                    ->orWhereHas('customField', function ($cfq) use ($search) {
+            // Valores de campos de valor (moeda) só entram na busca quando o usuário
+            // pode vê-los no processo da demanda; o nome do campo continua pesquisável.
+            $viewableEntityIds = app(MoneyFieldVisibility::class)->viewableEntityIds(auth()->user());
+
+            $q->orWhereHas('fieldValues', function ($fvq) use ($search, $viewableEntityIds) {
+                $fvq->where(function ($w) use ($search, $viewableEntityIds) {
+                    $w->where(function ($valueQuery) use ($search, $viewableEntityIds) {
+                        $valueQuery->where('value', 'like', "%{$search}%");
+
+                        if ($viewableEntityIds !== null) {
+                            $valueQuery->where(function ($visible) use ($viewableEntityIds) {
+                                $visible->whereDoesntHave('customField', fn ($cf) => $cf->where('field_type', FieldTypeEnum::CURRENCY->value))
+                                    ->orWhereHas('demand', fn ($d) => $d->whereIn('entity_id', $viewableEntityIds));
+                            });
+                        }
+                    })->orWhereHas('customField', function ($cfq) use ($search) {
                         $cfq->where('name', 'like', "%{$search}%")
                             ->orWhere('key', 'like', "%{$search}%");
                     });
+                });
             });
 
             // 9. Relatos e comentários de tratamento
@@ -468,4 +638,3 @@ class Demand extends Model
         });
     }
 }
-

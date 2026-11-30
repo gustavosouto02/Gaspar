@@ -4,7 +4,6 @@ namespace App\Filament\Resources\DemandResource\RelationManagers;
 
 use App\Enums\DemandPriorityEnum;
 use App\Enums\DemandStatusEnum;
-use App\Enums\ProcessStatusColorEnum;
 use App\Filament\Resources\DemandResource;
 use App\Models\Demand;
 use Filament\Forms;
@@ -12,6 +11,7 @@ use Filament\Forms\Form;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 class SubDemandsRelationManager extends RelationManager
 {
@@ -23,7 +23,7 @@ class SubDemandsRelationManager extends RelationManager
 
     protected static ?string $pluralModelLabel = 'Subdemandas';
 
-    public static function canViewForRecord(\Illuminate\Database\Eloquent\Model $ownerRecord, string $pageClass): bool
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
         // Só exibe se NÃO for uma subdemanda
         return is_null($ownerRecord->parent_demand_id);
@@ -65,6 +65,11 @@ class SubDemandsRelationManager extends RelationManager
         return $table
             ->recordTitleAttribute('title')
             ->columns([
+                Tables\Columns\TextColumn::make('code')
+                    ->label('Número')
+                    ->searchable()
+                    ->sortable(),
+
                 Tables\Columns\TextColumn::make('title')
                     ->label('Título')
                     ->searchable(query: fn ($query, string $search) => $query->globalSearch($search))
@@ -74,9 +79,7 @@ class SubDemandsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('processStatus.name')
                     ->label('Situação')
                     ->badge()
-                    ->color(fn ($record) => $record->processStatus
-                        ? ProcessStatusColorEnum::tryFrom($record->processStatus->color)?->filamentColor() ?? 'gray'
-                        : 'gray')
+                    ->color(fn ($record) => $record->processStatus?->badgeColor() ?? 'gray')
                     ->placeholder('—'),
 
                 Tables\Columns\TextColumn::make('priority')
@@ -97,8 +100,9 @@ class SubDemandsRelationManager extends RelationManager
 
                 Tables\Columns\TextColumn::make('sla_due_at')
                     ->label('Prazo')
+                    ->getStateUsing(fn (Demand $record) => $record->deadline)
                     ->dateTime('d/m/Y')
-                    ->color(fn (Demand $record) => $record->sla_due_at?->isPast() ? 'danger' : null)
+                    ->color(fn (Demand $record) => $record->deadline?->isPast() ? 'danger' : null)
                     ->placeholder('—'),
 
                 Tables\Columns\TextColumn::make('created_at')
@@ -114,10 +118,12 @@ class SubDemandsRelationManager extends RelationManager
                     ->color('warning')
                     ->url(function () {
                         $parent = $this->getOwnerRecord();
+
                         return DemandResource::getUrl('create', [
                             'parent_demand_id' => $parent->id,
                             'client_id' => $parent->client_id,
-                            'project_id' => $parent->project_id,
+                            'project_id' => $parent->project_id ?? 'none',
+                            'supplier_id' => $parent->supplier_id ?? 'none',
                         ]);
                     }),
             ])

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\DemandStatusEnum;
 use App\Enums\FieldPermissionEnum;
 use App\Exceptions\DemandTransitionException;
 use App\Models\ActivityLog;
@@ -12,14 +13,15 @@ use App\Models\StatusTransition;
 use App\Models\User;
 use App\Notifications\DemandActivityNotification;
 use App\Notifications\DemandSatisfactionNotification;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class DemandTransitionService
 {
     public function __construct(
         private readonly TransitionDecisionEvaluator $decisionEvaluator,
         private readonly FieldPermissionResolver $permissionResolver,
-    ) {
-    }
+    ) {}
 
     /**
      * Executa a transição de situação da demanda e devolve a situação final aplicada.
@@ -34,6 +36,17 @@ class DemandTransitionService
             throw new DemandTransitionException('A situação de destino desta transição não existe mais.');
         }
 
+        $currentStatus = $demand->processStatus;
+        if ($currentStatus && ($currentStatus->isCanceled() || $currentStatus->isEvaluated())) {
+            throw new DemandTransitionException("Não é possível realizar transições em uma demanda já finalizada ({$currentStatus->name}).");
+        }
+
+        // Rascunho só sai de rascunho pelas mãos de quem o salvou (cancelar não é enviar)
+        $isDraft = $demand->status === DemandStatusEnum::DRAFT;
+        if ($isDraft && ! $target->isCanceled() && ! $demand->canBeSubmittedBy($user)) {
+            throw new DemandTransitionException('Apenas quem salvou o rascunho pode enviá-lo.');
+        }
+
         // Gateway: a Condicional nunca recebe a demanda; a tabela de decisão
         // resolve a situação real antes de qualquer gravação
         $matchedRule = null;
@@ -41,8 +54,19 @@ class DemandTransitionService
         if ($target->isConditional()) {
             $decision = $this->decisionEvaluator->resolve($transition, $demand);
 
-            $target      = ProcessStatus::findOrFail($decision->toStatusId);
+            $target = ProcessStatus::findOrFail($decision->toStatusId);
             $matchedRule = $decision->matchedRule;
+        }
+
+        if ($target->isEvaluated()) {
+            throw new DemandTransitionException('A situação "Avaliada" é atribuída automaticamente após a avaliação do atendimento pelo demandante.');
+        }
+
+        if ($target->isCanceled()) {
+            $canCancel = $user->user_role === \App\Enums\UserRoleEnum::ADMIN || $demand->requested_by === $user->id;
+            if (! $canCancel) {
+                throw new DemandTransitionException('Apenas o demandante ou um administrador podem cancelar esta demanda.');
+            }
         }
 
         // Verifica se a transição vai encerrar a demanda e se pode ser concluída
@@ -53,71 +77,133 @@ class DemandTransitionService
         // Campos obrigatórios da situação ATUAL precisam estar preenchidos
         $this->assertRequiredFieldsFilled($demand, $user);
 
-        $oldStatusId   = $demand->process_status_id;
+        $oldStatusId = $demand->process_status_id;
         $oldStatusName = $demand->processStatus?->name ?? '—';
 
-        // Executa a transição
-        $demand->process_status_id = $target->id;
+        // Tudo ou nada: uma falha no meio não deixa a demanda em estado parcial
+        DB::transaction(function () use ($demand, $transition, $user, $target, $matchedRule, $isDraft, $oldStatusId, $oldStatusName) {
+            $discardedFields = $this->discardValuesFromLaterSteps($demand, $target);
 
-        // Se estava em rascunho, ativa ao avançar no fluxo
-        if ($demand->status === \App\Enums\DemandStatusEnum::DRAFT) {
-            $demand->status = \App\Enums\DemandStatusEnum::ACTIVE;
-        }
+            // Executa a transição
+            $demand->process_status_id = $target->id;
 
-        // Registra o início do atendimento na primeira transição
-        if (empty($demand->started_at)) {
-            $demand->started_at = now();
-        }
-
-        // Se o prazo SLA ainda não foi calculado e o processo possui sla_hours
-        if (empty($demand->sla_due_at)) {
-            $entity = $demand->entity ?? \App\Models\CustomEntity::find($demand->entity_id);
-            if ($entity && $entity->sla_hours) {
-                $demand->sla_due_at = ($demand->started_at ?? now())->copy()->addHours($entity->sla_hours);
+            // Se estava em rascunho, ativa ao avançar no fluxo
+            if ($isDraft) {
+                $demand->status = DemandStatusEnum::ACTIVE;
             }
-        }
 
-        if ($target->isClosed()) {
-            $demand->status = \App\Enums\DemandStatusEnum::CLOSED;
-            $demand->completed_at = now();
-        }
-        $demand->save(); // save first so autoAssign sees new status
-        $demand->autoAssign();
+            // Registra o início do atendimento na primeira transição
+            if (empty($demand->started_at)) {
+                $demand->started_at = now();
+            }
 
-        // Registra no audit log
-        ActivityLog::create([
-            'user_id'        => $user->id,
-            'event'          => 'transition',
-            'auditable_type' => Demand::class,
-            'auditable_id'   => (string) $demand->id,
-            'old_values'     => ['process_status_id' => $oldStatusId, 'status_name' => $oldStatusName],
-            'new_values'     => array_merge(
-                ['process_status_id' => $target->id, 'status_name' => $target->name, 'action' => $transition->label, 'transition_id' => $transition->id],
-                $transition->toStatus?->isConditional()
-                    ? ['via' => 'Condicional', 'rule_order' => $matchedRule?->rule_order]
-                    : [],
-            ),
-            'ip_address'     => request()->ip(),
-            'user_agent'     => request()->userAgent(),
-            'created_at'     => now(),
-        ]);
+            // Calcula o prazo SLA se ainda não houver; no rascunho enviado agora, o prazo
+            // conta a partir do envio, mesmo que exista um prazo antigo gravado
+            if ($isDraft || empty($demand->sla_due_at)) {
+                $demand->sla_due_at = Demand::slaDeadlineFor($demand->entity_id, $isDraft ? null : $demand->started_at);
+            }
 
-        // Dispara notificações com proteção contra falha de SMTP
-        try {
-            if ($demand->assignee && $demand->assignee->id !== $user->id) {
-                $demand->assignee->notify(new DemandActivityNotification($demand, "A situação foi alterada para: {$target->name}"));
+            if ($target->isClosed()) {
+                $demand->status = DemandStatusEnum::CLOSED;
+                $demand->completed_at = now();
             }
-            if ($demand->requester && $demand->requester->id !== $user->id) {
-                $demand->requester->notify(new DemandActivityNotification($demand, "A situação foi alterada para: {$target->name}"));
+            $demand->save(); // save first so autoAssign sees new status
+            $demand->autoAssign();
+
+            // Registra no audit log
+            ActivityLog::create([
+                'user_id' => $user->id,
+                'event' => 'transition',
+                'auditable_type' => Demand::class,
+                'auditable_id' => (string) $demand->id,
+                'old_values' => ['process_status_id' => $oldStatusId, 'status_name' => $oldStatusName],
+                'new_values' => array_merge(
+                    [
+                        'process_status_id' => $target->id,
+                        'status_name' => $target->name,
+                        'action' => 'Enviar',
+                        'transition_id' => $transition->id,
+                    ],
+                    $transition->toStatus?->isConditional()
+                        ? ['via' => 'Condicional', 'rule_order' => $matchedRule?->rule_order]
+                        : [],
+                    $discardedFields ? ['discarded_fields' => $discardedFields] : [],
+                ),
+                'ip_address' => request()->ip(),
+                'user_agent' => request()->userAgent(),
+                'created_at' => now(),
+            ]);
+        });
+
+        // Dispara notificações só depois do commit (transação revertida não envia e-mail),
+        // com proteção contra falha de SMTP
+        DB::afterCommit(function () use ($demand, $target, $user) {
+            try {
+                if ($demand->assignee && $demand->assignee->id !== $user->id) {
+                    $demand->assignee->notify(new DemandActivityNotification($demand, "A situação foi alterada para: {$target->name}"));
+                }
+                // Demandante que também é o responsável já recebeu o aviso acima
+                if ($demand->requester && $demand->requester->id !== $user->id && $demand->requester->id !== $demand->assignee?->id) {
+                    $demand->requester->notify(new DemandActivityNotification($demand, "A situação foi alterada para: {$target->name}"));
+                }
+                if ($target->isClosed() && $demand->requester) {
+                    $demand->requester->notify(new DemandSatisfactionNotification($demand));
+                }
+            } catch (\Throwable $e) {
+                Log::warning("Falha ao enviar notificação de transição de demanda: {$e->getMessage()}");
             }
-            if ($target->isClosed() && $demand->requester) {
-                $demand->requester->notify(new DemandSatisfactionNotification($demand));
-            }
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning("Falha ao enviar notificação de transição de demanda: {$e->getMessage()}");
-        }
+        });
 
         return $target;
+    }
+
+    /**
+     * Ao voltar para uma situação já percorrida, descarta os valores que ela
+     * não enxerga (oculto para todos os papéis) e que foram gravados depois que
+     * a demanda saiu dela, ou seja, decisões das etapas seguintes que estão
+     * sendo refeitas (ex.: "Aprovação" ao retornar para Licitando). Valores
+     * que já existiam quando a demanda saiu da situação são preservados.
+     *
+     * @return array<string> nomes dos campos descartados
+     */
+    public function discardValuesFromLaterSteps(Demand $demand, ProcessStatus $target): array
+    {
+        $entity = $demand->entity;
+        if (! $entity) {
+            return [];
+        }
+
+        $leftTargetAt = ActivityLog::where('auditable_type', Demand::class)
+            ->where('auditable_id', (string) $demand->id)
+            ->where('event', 'transition')
+            ->orderByDesc('created_at')
+            ->get()
+            ->first(fn (ActivityLog $log) => ($log->old_values['process_status_id'] ?? null) === $target->id)
+            ?->created_at;
+
+        // Situação ainda não percorrida: é um avanço, nada a descartar
+        if (! $leftTargetAt) {
+            return [];
+        }
+
+        $hiddenIds = array_keys(array_filter(
+            $this->permissionResolver->possiblePermissions($entity, $target),
+            fn (array $permissions) => $permissions === [FieldPermissionEnum::HIDDEN]
+        ));
+
+        if (empty($hiddenIds)) {
+            return [];
+        }
+
+        $values = $demand->fieldValues()
+            ->with('customField')
+            ->whereIn('custom_field_id', $hiddenIds)
+            ->where('created_at', '>=', $leftTargetAt)
+            ->get();
+
+        $values->each->delete();
+
+        return $values->map(fn ($fieldValue) => $fieldValue->customField?->name)->filter()->values()->all();
     }
 
     /**
@@ -129,7 +215,7 @@ class DemandTransitionService
     private function assertRequiredFieldsFilled(Demand $demand, User $user): void
     {
         $currentStatus = $demand->processStatus;
-        $entity        = $demand->entity;
+        $entity = $demand->entity;
 
         if (! $currentStatus || ! $entity) {
             return;

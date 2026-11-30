@@ -9,13 +9,13 @@ use App\Models\FieldPermission;
 use App\Models\ProcessMember;
 use App\Models\ProcessStatus;
 use App\Models\User;
+use Illuminate\Support\Collection;
 
 /**
  * Resolve a permissão efetiva de cada campo do processo para uma situação
  * e um usuário. Precedência: linha do papel vence a genérica; entre vários
- * papéis vale a mais permissiva; sem linha vale o fallback (is_required em
- * situações abertas, somente leitura em situações finais); ADMIN nunca
- * fica abaixo de OPTIONAL.
+ * papéis vale a mais permissiva; sem linha vale o padrão Somente leitura
+ * (READONLY); ADMIN nunca fica abaixo de OPTIONAL.
  */
 class FieldPermissionResolver
 {
@@ -24,8 +24,18 @@ class FieldPermissionResolver
      */
     public function resolve(CustomEntity $entity, ProcessStatus $status, User $user): array
     {
-        $fields = $entity->fields()->get();
+        return $this->resolveFor($entity, $status, $user, $entity->fields()->get());
+    }
 
+    /**
+     * Mesma regra de resolve(), para um conjunto de campos informado (ex.: os
+     * que a demanda preencheu e que já saíram do processo).
+     *
+     * @param  Collection<int, \App\Models\CustomField>  $fields
+     * @return array<string, FieldPermissionEnum> mapa custom_field_id => permissão efetiva
+     */
+    public function resolveFor(CustomEntity $entity, ProcessStatus $status, User $user, Collection $fields): array
+    {
         $roleIds = ProcessMember::where('entity_id', $entity->id)
             ->where('user_id', $user->id)
             ->pluck('process_role_id')
@@ -40,8 +50,7 @@ class FieldPermissionResolver
             ->get()
             ->groupBy('custom_field_id');
 
-        $isFinalStatus = $status->isClosed() || $status->isEvaluated() || $status->isCanceled();
-        $isAdmin       = $user->user_role === UserRoleEnum::ADMIN;
+        $isAdmin = $user->user_role === UserRoleEnum::ADMIN;
 
         $permissions = [];
 
@@ -58,12 +67,8 @@ class FieldPermissionResolver
                     ->first();
             } elseif ($generic) {
                 $permission = $generic->permission;
-            } elseif ($isFinalStatus) {
-                $permission = FieldPermissionEnum::READONLY;
             } else {
-                $permission = $field->is_required
-                    ? FieldPermissionEnum::REQUIRED
-                    : FieldPermissionEnum::OPTIONAL;
+                $permission = FieldPermissionEnum::READONLY;
             }
 
             // ADMIN sempre recebe no mínimo OPTIONAL: nunca fica bloqueado pela matriz
@@ -72,6 +77,44 @@ class FieldPermissionResolver
             }
 
             $permissions[$field->id] = $permission;
+        }
+
+        return $permissions;
+    }
+
+    /**
+     * Permissões que cada campo pode assumir na situação, para qualquer
+     * usuário não ADMIN: as linhas dos papéis mais a que vale para quem não
+     * tem linha de papel (genérica ou fallback READONLY)
+     *
+     * @return array<string, array<FieldPermissionEnum>> mapa custom_field_id => permissões possíveis
+     */
+    public function possiblePermissions(CustomEntity $entity, ProcessStatus $status): array
+    {
+        $fields = $entity->fields()->get();
+
+        $rows = FieldPermission::where('entity_id', $entity->id)
+            ->where('process_status_id', $status->id)
+            ->get()
+            ->groupBy('custom_field_id');
+
+        $permissions = [];
+
+        foreach ($fields as $field) {
+            $fieldRows = $rows->get($field->id, collect());
+            $generic   = $fieldRows->whereNull('process_role_id')->first();
+
+            $base = $generic
+                ? $generic->permission
+                : FieldPermissionEnum::READONLY;
+
+            $permissions[$field->id] = $fieldRows
+                ->whereNotNull('process_role_id')
+                ->pluck('permission')
+                ->push($base)
+                ->unique()
+                ->values()
+                ->all();
         }
 
         return $permissions;

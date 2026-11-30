@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\HasSequentialCode;
 use App\Enums\FieldTypeEnum;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -12,9 +13,14 @@ use Illuminate\Support\Str;
 
 class CustomField extends Model
 {
-    use HasFactory, HasUuids, SoftDeletes;
+    use HasFactory, HasSequentialCode, HasUuids, SoftDeletes;
+
+    protected string $sequentialCodePrefix = 'CMP';
+
+    protected string $sequentialCodeColumn = 'code';
 
     protected $fillable = [
+        'code',
         'name',
         'key',
         'field_type',
@@ -24,6 +30,17 @@ class CustomField extends Model
         'options_json',
         'created_by',
     ];
+
+    protected static function booted(): void
+    {
+        // Exclusão definitiva apagaria os valores gravados (cascade); campo com
+        // valores só pode ser excluído "de mentira" (soft delete)
+        static::forceDeleting(function (CustomField $field) {
+            if ($field->hasStoredValues()) {
+                throw new \RuntimeException('Campo com valores gravados não pode ser excluído definitivamente.');
+            }
+        });
+    }
 
     /**
      * Gerar UUID7 para a chave primária
@@ -44,6 +61,48 @@ class CustomField extends Model
             'options_json' => 'array',
             'field_order' => 'integer',
         ];
+    }
+
+    private ?bool $storedValuesCache = null;
+
+    /**
+     * O campo já tem valor gravado em alguma demanda, registro de cadastro
+     * ou cadastro base? Nesse caso tipo e origem não podem mais mudar.
+     */
+    public function hasStoredValues(): bool
+    {
+        if (! $this->exists) {
+            return false;
+        }
+
+        return $this->storedValuesCache ??= $this->detectStoredValues();
+    }
+
+    private function detectStoredValues(): bool
+    {
+        $inDemands = DemandFieldValue::where('custom_field_id', $this->id)
+            ->whereNotNull('value')->where('value', '!=', '')->exists();
+
+        if ($inDemands) {
+            return true;
+        }
+
+        foreach ($this->customRecordTypes()->get() as $type) {
+            $query = $type->is_system && $type->model_class
+                ? $type->model_class::withoutGlobalScopes()
+                    ->whereNotNull("custom_data->{$this->key}")
+                    ->where("custom_data->{$this->key}", '!=', '')
+                : CustomRecord::withTrashed()
+                    ->where('custom_record_type_id', $type->id)
+                    ->whereNotNull("data_json->{$this->key}")
+                    ->where("data_json->{$this->key}", '!=', '');
+
+            if ($query->exists()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

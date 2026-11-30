@@ -2,14 +2,24 @@
 
 namespace App\Filament\Resources\DemandResource\Pages;
 
+use App\Enums\DemandPriorityEnum;
+use App\Enums\DemandStatusEnum;
+use App\Enums\FieldPermissionEnum;
 use App\Filament\Resources\DemandResource;
+use App\Filament\Resources\DemandResource\Pages\Concerns\AdvancesSubmittedDemand;
 use App\Models\CustomEntity;
-use App\Models\CustomField;
+use App\Models\Demand;
 use App\Models\DemandFieldValue;
+use App\Services\FieldPermissionResolver;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Validation\ValidationException;
 
 class CreateDemand extends CreateRecord
 {
+    use AdvancesSubmittedDemand;
+
     protected static string $resource = DemandResource::class;
 
     private bool $isDraft = false;
@@ -26,7 +36,7 @@ class CreateDemand extends CreateRecord
     /**
      * Botão principal: "Enviar para atendimento" — submissão oficial.
      */
-    protected function getCreateFormAction(): \Filament\Actions\Action
+    protected function getCreateFormAction(): Action
     {
         return parent::getCreateFormAction()
             ->label('Enviar para atendimento');
@@ -35,7 +45,7 @@ class CreateDemand extends CreateRecord
     /**
      * Esconde o "Criar e criar outro" padrão do Filament.
      */
-    protected function getCreateAnotherFormAction(): \Filament\Actions\Action
+    protected function getCreateAnotherFormAction(): Action
     {
         return parent::getCreateAnotherFormAction()->hidden();
     }
@@ -47,7 +57,7 @@ class CreateDemand extends CreateRecord
     {
         return [
             $this->getCreateFormAction(),
-            \Filament\Actions\Action::make('salvar')
+            Action::make('salvar')
                 ->label('Salvar')
                 ->color('gray')
                 ->action(function () {
@@ -58,51 +68,77 @@ class CreateDemand extends CreateRecord
         ];
     }
 
+    /** Envio recusado: fica só o aviso de erro, sem o "Criado" padrão */
+    protected function getCreatedNotification(): ?Notification
+    {
+        return $this->submissionFailed ? null : parent::getCreatedNotification();
+    }
+
     protected function getRedirectUrl(): string
     {
-        return $this->getResource()::getUrl('edit', ['record' => $this->getRecord()]);
+        // Depois de enviada, quem abriu pode já não ter o que editar nesta situação
+        $page = auth()->user()->can('update', $this->getRecord()) ? 'edit' : 'view';
+
+        return $this->getResource()::getUrl($page, ['record' => $this->getRecord()]);
     }
 
     /**
      * Antes de criar, extrai field_data e configura o status:
      * - Rascunho (Salvar): status = DRAFT, sem SLA
-     * - Envio (Enviar): status = ACTIVE, calcula SLA
+     * - Envio (Enviar): status = ACTIVE (o SLA é calculado pelo model na criação)
      */
     protected function mutateFormDataBeforeCreate(array $data): array
     {
         $this->fieldData = $data['field_data'] ?? [];
         unset($data['field_data']);
 
-        // O select de situação é disabled; garante o preenchimento com a situação
-        // "Nova" mesmo quando o processo veio pré-selecionado via URL (o default
-        // por query string não dispara o afterStateUpdated do select de processo)
-        if (empty($data['process_status_id']) && ! empty($data['entity_id'])) {
-            $entity = CustomEntity::find($data['entity_id']);
-            $nova = $entity?->processStatuses()->where('system_key', 'new')->first()
-                ?? $entity?->processStatuses()->orderBy('display_order')->first();
-            $data['process_status_id'] = $nova?->id;
+        // Garantia no servidor (vale também para subdemandas): nova demanda só nasce
+        // na versão vigente do processo, mesmo que o payload traga outro entity_id
+        if (! empty($data['entity_id']) && ! CustomEntity::current()->whereKey($data['entity_id'])->exists()) {
+            throw ValidationException::withMessages([
+                'data.entity_id' => 'Este processo não está na versão vigente. Selecione a versão vigente do processo.',
+            ]);
         }
 
-        if ($this->isDraft) {
-            $data['status'] = \App\Enums\DemandStatusEnum::DRAFT->value;
-        } else {
-            $data['status'] = \App\Enums\DemandStatusEnum::ACTIVE->value;
-
-            // Calcula SLA somente ao enviar para atendimento
-            if (! empty($data['entity_id']) && empty($data['sla_due_at'])) {
-                $entity = CustomEntity::find($data['entity_id']);
-                if ($entity && $entity->sla_hours) {
-                    $data['sla_due_at'] = now()->addHours($entity->sla_hours);
-                }
-            }
+        // Toda demanda nasce na situação inicial do processo, em nome de quem está salvando:
+        // os campos são desabilitados na tela, mas o servidor não depende disso
+        if (! empty($data['entity_id'])) {
+            $data['process_status_id'] = CustomEntity::find($data['entity_id'])?->initialProcessStatus()?->id;
         }
+
+        $data['requested_by'] = auth()->id();
+        $data['created_by'] = auth()->id();
+        $data['priority'] = DemandPriorityEnum::MEDIUM->value;
+
+        $this->assertParentAcceptsSubdemand($data['parent_demand_id'] ?? null);
+
+        $data['status'] = $this->isDraft
+            ? DemandStatusEnum::DRAFT->value
+            : DemandStatusEnum::ACTIVE->value;
 
         return $data;
     }
 
     /**
+     * A demanda principal chega pela URL: precisa existir e aceitar subdemandas
+     */
+    private function assertParentAcceptsSubdemand(?string $parentId): void
+    {
+        if (blank($parentId) || Demand::find($parentId)?->acceptsSubdemands()) {
+            return;
+        }
+
+        $message = 'Não é possível registrar subdemanda nesta demanda: ela não existe, já foi finalizada ou também é uma subdemanda.';
+
+        // O campo é oculto: sem o aviso, o usuário não veria o motivo
+        Notification::make()->title($message)->danger()->send();
+
+        throw ValidationException::withMessages(['data.parent_demand_id' => $message]);
+    }
+
+    /**
      * Após criar: salva campos customizados sempre.
-     * AutoAssign só roda ao enviar para atendimento (não no rascunho).
+     * Ao enviar para atendimento (não no rascunho), avança para a próxima situação.
      */
     protected function afterCreate(): void
     {
@@ -110,20 +146,18 @@ class CreateDemand extends CreateRecord
 
         if (! $this->isDraft) {
             $record = $this->getRecord();
-            $record->autoAssign();
-            $record->refresh();
+            $advanced = $this->advanceSubmittedDemand($record);
 
-            try {
-                if ($record->assignee && $record->assignee->id !== auth()->id()) {
-                    $record->assignee->notify(new \App\Notifications\DemandActivityNotification($record, 'Uma nova demanda foi atribuída a você para atendimento.'));
-                }
-
-                if ($record->requester) {
-                    $record->requester->notify(new \App\Notifications\DemandActivityNotification($record, 'Sua demanda foi cadastrada com sucesso e enviada para atendimento.'));
-                }
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning("Falha ao enviar notificação de criação de demanda: {$e->getMessage()}");
+            if ($this->submissionFailed) {
+                return;
             }
+
+            $this->notifySubmission(
+                $record,
+                $advanced,
+                'Uma nova demanda foi atribuída a você para atendimento.',
+                'Sua demanda foi cadastrada com sucesso e enviada para atendimento.',
+            );
         }
     }
 
@@ -135,8 +169,10 @@ class CreateDemand extends CreateRecord
             return;
         }
 
-        $entity = \App\Models\CustomEntity::find($entityId);
-        if (! $entity) return;
+        $entity = CustomEntity::find($entityId);
+        if (! $entity) {
+            return;
+        }
         $fields = $entity->fields()->get()->keyBy('key');
 
         $blockedFieldIds = $this->blockedFieldIds($entity);
@@ -168,19 +204,19 @@ class CreateDemand extends CreateRecord
     private function blockedFieldIds(CustomEntity $entity): array
     {
         $status = $this->getRecord()->processStatus;
-        $user   = auth()->user();
+        $user = auth()->user();
 
         if (! $status || ! $user) {
             return [];
         }
 
-        $permissions = app(\App\Services\FieldPermissionResolver::class)->resolve($entity, $status, $user);
+        $permissions = app(FieldPermissionResolver::class)->resolve($entity, $status, $user);
 
         return array_keys(array_filter(
             $permissions,
-            fn (\App\Enums\FieldPermissionEnum $permission) => in_array($permission, [
-                \App\Enums\FieldPermissionEnum::READONLY,
-                \App\Enums\FieldPermissionEnum::HIDDEN,
+            fn (FieldPermissionEnum $permission) => in_array($permission, [
+                FieldPermissionEnum::READONLY,
+                FieldPermissionEnum::HIDDEN,
             ], true)
         ));
     }

@@ -4,7 +4,9 @@ namespace App\Filament\Resources\CustomEntityResource\RelationManagers;
 
 use App\Enums\FieldTypeEnum;
 use App\Enums\RuleOperatorEnum;
+use App\Filament\Resources\Concerns\LocksProcessStructure;
 use App\Models\CustomField;
+use App\Models\ProcessMember;
 use App\Models\ProcessRole;
 use App\Models\ProcessStatus;
 use App\Models\StatusTransition;
@@ -15,12 +17,15 @@ use Filament\Forms\Set;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Validation\Rules\Unique;
 
 class StatusTransitionsRelationManager extends RelationManager
 {
+    use LocksProcessStructure;
+
     protected static string $relationship = 'statusTransitions';
 
-    protected static ?string $title = 'Fluxo de Situações';
+    protected static ?string $title = 'Fluxo do Processo';
 
     protected static ?string $modelLabel = 'Transição';
 
@@ -45,24 +50,24 @@ class StatusTransitionsRelationManager extends RelationManager
     {
         $entity = $this->getOwnerRecord();
 
-        // A Condicional (gateway) nunca é situação de origem, mas pode ser destino
-        $fromStatusOptions = $entity->processStatuses()->withoutConditional()->pluck('name', 'process_statuses.id')->toArray();
-        $toStatusOptions   = $entity->processStatuses()->pluck('name', 'process_statuses.id')->toArray();
+        // A Condicional (gateway), Cancelada e Avaliada nunca são situações de origem
+        $fromStatusOptions = $entity->processStatuses()->withoutSpecialSystemStatuses()->pluck('name', 'process_statuses.id')->toArray();
+        // Cancelada e Avaliada não são opções de destino manual de transição no fluxo do processo
+        $toStatusOptions = $entity->processStatuses()->withoutUnmanualTransitions()->pluck('name', 'process_statuses.id')->toArray();
         $roleOptions = [
-            '__requester__' => 'Demandante (Quem abriu a demanda)',
-            '__assignee__'  => 'Responsável (Executor atual)',
+            '__requester__' => 'Quem abriu a demanda (automático)',
         ];
 
         // Busca todos os papéis e verifica se há usuários atrelados a eles neste processo
-        $allRoles = \App\Models\ProcessRole::orderBy('name')->get();
+        $allRoles = ProcessRole::orderBy('name')->get();
         foreach ($allRoles as $role) {
-            $roleMembers = \App\Models\ProcessMember::with('user')
+            $roleMembers = ProcessMember::with('user')
                 ->where('entity_id', $entity->id)
                 ->where('process_role_id', $role->id)
                 ->get();
 
             if ($roleMembers->isNotEmpty()) {
-                $userNames = $roleMembers->map(fn($m) => $m->user?->name)->filter()->unique()->implode(', ');
+                $userNames = $roleMembers->map(fn ($m) => $m->user?->name)->filter()->unique()->implode(', ');
                 $roleOptions[$role->id] = "{$role->name} ({$userNames})";
             } else {
                 $roleOptions[$role->id] = "{$role->name}";
@@ -70,44 +75,52 @@ class StatusTransitionsRelationManager extends RelationManager
         }
 
         // Situações elegíveis como resultado de uma regra ou do "senão":
-        // as do processo, exceto a Condicional e a situação de origem da transição
+        // as do processo, exceto Condicional, Cancelada, Avaliada e a situação de origem da transição
         $thenStatusOptions = function (?string $fromStatusId) use ($entity): array {
             return $entity->processStatuses()
-                ->withoutConditional()
+                ->withoutSpecialSystemStatuses()
                 ->when($fromStatusId, fn ($q) => $q->where('process_statuses.id', '!=', $fromStatusId))
                 ->pluck('name', 'process_statuses.id')
                 ->toArray();
         };
 
+        // Toda demanda nasce em "Nova": é a origem sugerida
+        $initialStatusId = $entity->initialProcessStatus()?->id;
+
         return $form->schema([
             Forms\Components\Select::make('from_status_id')
                 ->label('De (situação atual)')
                 ->options($fromStatusOptions)
-                ->nullable()
+                ->default($initialStatusId)
+                ->required()
+                // Cada situação de origem tem um único destino: uma só transição "Enviar"
+                ->unique(ignoreRecord: true, modifyRuleUsing: fn (Unique $rule) => $rule->where('entity_id', $entity->id))
+                ->validationMessages(['unique' => 'Já existe uma transição saindo desta situação.'])
                 ->live()
-                ->placeholder('Qualquer situação (inicial)')
-                ->helperText('Deixe vazio para permitir a transição de qualquer situação'),
+                // Se a origem passar a ser igual ao destino já escolhido, o destino é limpo
+                ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
+                    if ($state && $get('to_status_id') === $state) {
+                        $set('to_status_id', null);
+                    }
+                })
+                ->placeholder('Selecione a situação de origem'),
 
             Forms\Components\Select::make('to_status_id')
                 ->label('Para (próxima situação)')
-                ->options($toStatusOptions)
+                // A própria situação de origem não é destino possível
+                ->options(fn (Get $get) => array_diff_key($toStatusOptions, [$get('from_status_id') => true]))
                 ->required()
+                ->different('from_status_id')
+                ->validationMessages(['different' => 'O destino precisa ser diferente da situação de origem.'])
                 ->live(),
-
-            Forms\Components\TextInput::make('label')
-                ->label('Texto do botão')
-                ->required()
-                ->maxLength(100)
-                ->placeholder('Ex: Aprovar, Rejeitar, Encaminhar...')
-                ->helperText('Este texto aparecerá como botão de ação na demanda'),
 
             Forms\Components\Select::make('allowed_role_ids')
                 ->label('Papéis que podem disparar')
                 ->options($roleOptions)
                 ->multiple()
-                ->nullable()
-                ->placeholder('Todos os membros/envolvidos')
-                ->helperText('Vazio = qualquer envolvido na demanda ou membro do processo pode; selecione para restringir'),
+                ->required()
+                ->placeholder('Selecione os papéis permitidos...')
+                ->helperText('Selecione ao menos um papel com permissão para disparar esta transição'),
 
             Forms\Components\Section::make('Tabela de decisão')
                 ->description('Regras avaliadas em ordem; a primeira que casar define a situação de destino. Se nenhuma casar, vale o "Senão vai para".')
@@ -189,6 +202,7 @@ class StatusTransitionsRelationManager extends RelationManager
                                         unset($item['value_single'], $item['value_list'], $item['value_min'], $item['value_max']);
                                         $clean[$key] = $item;
                                     }
+
                                     return $clean;
                                 }),
 
@@ -215,7 +229,7 @@ class StatusTransitionsRelationManager extends RelationManager
      */
     private function conditionSchema($entity): array
     {
-        $fieldOptions = fn () => $entity->fields()->pluck('custom_fields.name', 'custom_fields.id')->toArray();
+        $fieldOptions = fn () => $entity->fields()->where('custom_fields.field_type', '!=', FieldTypeEnum::COMBO->value)->pluck('custom_fields.name', 'custom_fields.id')->toArray();
 
         $fieldType = function (Get $get): ?FieldTypeEnum {
             $fieldId = $get('field_id');
@@ -266,12 +280,13 @@ class StatusTransitionsRelationManager extends RelationManager
                     $set('value_max', null);
                 }),
 
-            // Valor único: número
+            // Valor único: número / moeda
             Forms\Components\TextInput::make('value_single')
                 ->label('Valor')
                 ->numeric()
-                ->visible(fn (Get $get) => $valueKind($get) === 'single' && $fieldType($get) === FieldTypeEnum::NUMBER)
-                ->required(fn (Get $get) => $valueKind($get) === 'single' && $fieldType($get) === FieldTypeEnum::NUMBER),
+                ->prefix(fn (Get $get) => $fieldType($get) === FieldTypeEnum::CURRENCY ? 'R$' : null)
+                ->visible(fn (Get $get) => $valueKind($get) === 'single' && in_array($fieldType($get), [FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY], true))
+                ->required(fn (Get $get) => $valueKind($get) === 'single' && in_array($fieldType($get), [FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY], true)),
 
             // Valor único: data
             Forms\Components\DatePicker::make('value_single')
@@ -300,17 +315,19 @@ class StatusTransitionsRelationManager extends RelationManager
                 ->visible(fn (Get $get) => $valueKind($get) === 'list')
                 ->required(fn (Get $get) => $valueKind($get) === 'list'),
 
-            // Intervalo "entre": número
+            // Intervalo "entre": número / moeda
             Forms\Components\TextInput::make('value_min')
                 ->label('De')
                 ->numeric()
-                ->visible(fn (Get $get) => $valueKind($get) === 'range' && $fieldType($get) === FieldTypeEnum::NUMBER)
-                ->required(fn (Get $get) => $valueKind($get) === 'range' && $fieldType($get) === FieldTypeEnum::NUMBER),
+                ->prefix(fn (Get $get) => $fieldType($get) === FieldTypeEnum::CURRENCY ? 'R$' : null)
+                ->visible(fn (Get $get) => $valueKind($get) === 'range' && in_array($fieldType($get), [FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY], true))
+                ->required(fn (Get $get) => $valueKind($get) === 'range' && in_array($fieldType($get), [FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY], true)),
             Forms\Components\TextInput::make('value_max')
                 ->label('Até')
                 ->numeric()
-                ->visible(fn (Get $get) => $valueKind($get) === 'range' && $fieldType($get) === FieldTypeEnum::NUMBER)
-                ->required(fn (Get $get) => $valueKind($get) === 'range' && $fieldType($get) === FieldTypeEnum::NUMBER),
+                ->prefix(fn (Get $get) => $fieldType($get) === FieldTypeEnum::CURRENCY ? 'R$' : null)
+                ->visible(fn (Get $get) => $valueKind($get) === 'range' && in_array($fieldType($get), [FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY], true))
+                ->required(fn (Get $get) => $valueKind($get) === 'range' && in_array($fieldType($get), [FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY], true)),
 
             // Intervalo "entre": data
             Forms\Components\DatePicker::make('value_min')
@@ -331,15 +348,15 @@ class StatusTransitionsRelationManager extends RelationManager
     {
         try {
             $conditions = array_values($state['conditions'] ?? []);
-            $first      = $conditions[0] ?? null;
+            $first = $conditions[0] ?? null;
 
             if (! $first || empty($first['field_id']) || empty($first['operator'])) {
                 return 'Nova regra';
             }
 
             $fieldName = CustomField::find($first['field_id'])?->name ?? '?';
-            $operator  = RuleOperatorEnum::tryFrom($first['operator']);
-            $value     = $first['value'] ?? $first['value_single'] ?? null;
+            $operator = RuleOperatorEnum::tryFrom($first['operator']);
+            $value = $first['value'] ?? $first['value_single'] ?? null;
 
             if ($value === null && (isset($first['value_min']) || isset($first['value_max']))) {
                 $value = sprintf('%s e %s', $first['value_min'] ?? '?', $first['value_max'] ?? '?');
@@ -370,7 +387,8 @@ class StatusTransitionsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->recordTitleAttribute('label')
+            ->description(fn () => $this->structureLockedNotice())
+            ->recordTitle(fn (StatusTransition $record): string => "{$record->fromStatus?->name} → {$record->toStatus?->name}")
             ->modifyQueryUsing(fn ($query) => $query->with(['fromStatus', 'toStatus', 'defaultToStatus', 'rules.toStatus']))
             ->columns([
                 Tables\Columns\TextColumn::make('fromStatus.name')
@@ -398,11 +416,6 @@ class StatusTransitionsRelationManager extends RelationManager
                         return $targets !== '' ? "Condicional → {$targets}" : 'Condicional';
                     }),
 
-                Tables\Columns\TextColumn::make('label')
-                    ->label('Botão de ação')
-                    ->badge()
-                    ->color('success'),
-
                 Tables\Columns\TextColumn::make('allowed_role_ids')
                     ->label('Papéis permitidos')
                     ->getStateUsing(function (StatusTransition $record) {
@@ -415,7 +428,7 @@ class StatusTransitionsRelationManager extends RelationManager
                         $labels = collect();
 
                         if (in_array('__requester__', $ids)) {
-                            $labels->push('Demandante');
+                            $labels->push('Quem abriu a demanda');
                         }
                         if (in_array('__assignee__', $ids)) {
                             $labels->push('Responsável (Atual)');
@@ -427,11 +440,11 @@ class StatusTransitionsRelationManager extends RelationManager
                             static $cachedMembersByEntity = [];
 
                             if ($cachedRoles === null) {
-                                $cachedRoles = \App\Models\ProcessRole::all()->keyBy('id');
+                                $cachedRoles = ProcessRole::all()->keyBy('id');
                             }
 
                             if (! isset($cachedMembersByEntity[$record->entity_id])) {
-                                $cachedMembersByEntity[$record->entity_id] = \App\Models\ProcessMember::with('user')
+                                $cachedMembersByEntity[$record->entity_id] = ProcessMember::with('user')
                                     ->where('entity_id', $record->entity_id)
                                     ->get()
                                     ->groupBy('process_role_id');
@@ -463,7 +476,10 @@ class StatusTransitionsRelationManager extends RelationManager
             ->defaultSort('display_order')
             ->headerActions([
                 Tables\Actions\CreateAction::make()
-                    ->label('Nova Transição')
+                    ->label('Adicionar Transição')
+                    ->modalHeading('Adicionar Transição')
+                    ->modalSubmitActionLabel('Adicionar')
+                    ->color('primary')
                     ->modalWidth('5xl')
                     ->after(fn (StatusTransition $record) => $this->cleanupDecisionTable($record)),
             ])
@@ -474,7 +490,7 @@ class StatusTransitionsRelationManager extends RelationManager
                     ->after(fn (StatusTransition $record) => $this->cleanupDecisionTable($record)),
                 Tables\Actions\DeleteAction::make(),
             ])
-            ->reorderable('display_order')
+            ->reorderable('display_order', fn (): bool => ! $this->isReadOnly())
             ->bulkActions([]);
     }
 

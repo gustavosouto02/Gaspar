@@ -2,9 +2,9 @@
 
 namespace App\Policies;
 
+use App\Enums\UserRoleEnum;
 use App\Models\CustomEntity;
 use App\Models\User;
-use App\Enums\UserRoleEnum;
 
 class CustomEntityPolicy
 {
@@ -18,10 +18,11 @@ class CustomEntityPolicy
 
     /**
      * Determina se o usuário pode ver os detalhes de uma entidade.
+     * Quem não é ADMIN só vê a versão vigente publicada (nem rascunho, nem versão antiga).
      */
     public function view(User $user, CustomEntity $customEntity): bool
     {
-        return true;
+        return $user->user_role === UserRoleEnum::ADMIN || ($customEntity->is_current && ! $customEntity->is_draft);
     }
 
     /**
@@ -34,10 +35,11 @@ class CustomEntityPolicy
 
     /**
      * Determina se o usuário pode atualizar uma entidade.
+     * Versão antiga (já publicada e substituída) é somente leitura; rascunho é editável.
      */
     public function update(User $user, CustomEntity $customEntity): bool
     {
-        return $user->user_role === UserRoleEnum::ADMIN;
+        return $user->user_role === UserRoleEnum::ADMIN && ($customEntity->is_current || $customEntity->is_draft);
     }
 
     /**

@@ -48,6 +48,20 @@ class ProcessoAquiE2ETest extends TestCase
         $this->quitador = User::where('email', 'plataforma@inct.org.br')->firstOrFail();
     }
 
+    public function test_seeder_atribui_gestor_ao_macroprocesso_e_ao_processo_aqui_de_forma_idempotente(): void
+    {
+        $this->seed(AquiProcessSeeder::class);
+
+        $gestor = User::where('email', 'gestor.aqui@gaspar.local')->firstOrFail();
+
+        $this->assertSame(UserRoleEnum::GESTOR, $gestor->user_role);
+        $this->assertSame($gestor->id, $this->processo->fresh()->manager_id);
+        $this->assertSame($gestor->id, $this->processo->macroprocess->fresh()->manager_id);
+        $this->assertSame(1, User::where('email', 'gestor.aqui@gaspar.local')->count());
+        $this->assertCount(1, $gestor->managedProcesses);
+        $this->assertCount(1, $gestor->managedMacroprocesses);
+    }
+
     public function test_gateway_licitacao_roteia_para_aprovando_alto_quando_preco_maior_que_10000(): void
     {
         $statusNova = ProcessStatus::where('system_key', 'new')->firstOrFail();
@@ -216,6 +230,78 @@ class ProcessoAquiE2ETest extends TestCase
         $this->assertTrue(in_array($response->status(), [200, 500])); // Autenticado, passa pelo middleware (retorna json)
     }
 
+    public function test_botao_exportar_pdf_aparece_em_demandas_avaliadas_e_canceladas(): void
+    {
+        $this->actingAs($this->admin);
+
+        foreach (['closed', 'evaluated', 'canceled'] as $systemKey) {
+            $demanda = Demand::factory()->create([
+                'entity_id' => $this->processo->id,
+                'process_status_id' => ProcessStatus::where('system_key', $systemKey)->firstOrFail()->id,
+                'requested_by' => $this->demandante->id,
+                'status' => DemandStatusEnum::CLOSED,
+                'completed_at' => now(),
+            ]);
+
+            \Livewire\Livewire::test(\App\Filament\Resources\DemandResource\Pages\ViewDemand::class, ['record' => $demanda->getRouteKey()])
+                ->assertActionVisible('export_pdf');
+
+            $this->get(route('demands.pdf', ['record' => $demanda->id]))->assertOk();
+        }
+    }
+
+    public function test_campos_customizados_aparecem_somente_leitura_na_visualizacao_do_processo(): void
+    {
+        $this->actingAs($this->admin);
+        $manager = \App\Filament\Resources\CustomEntityResource\RelationManagers\FieldsRelationManager::class;
+
+        $this->assertTrue($manager::canViewForRecord($this->processo, \App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity::class));
+
+        \Livewire\Livewire::test($manager, [
+            'ownerRecord' => $this->processo,
+            'pageClass' => \App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity::class,
+        ])
+            ->assertCanSeeTableRecords($this->processo->fields)
+            ->assertTableActionHidden('attach')
+            ->assertTableActionHidden('detach', $this->processo->fields->first());
+
+        // O processo da seed já tem demandas: a estrutura fica travada (versionamento),
+        // inclusive na edição. Sem demandas, vincular campo continua liberado.
+        \Livewire\Livewire::test($manager, [
+            'ownerRecord' => $this->processo,
+            'pageClass' => \App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity::class,
+        ])
+            ->assertTableActionHidden('attach');
+
+        \Livewire\Livewire::test($manager, [
+            'ownerRecord' => \App\Models\CustomEntity::factory()->create(),
+            'pageClass' => \App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity::class,
+        ])
+            ->assertTableActionVisible('attach');
+
+        // Quem não é ADMIN consulta os campos só na visualização, nunca na edição
+        $this->actingAs($this->demandante);
+        $this->assertTrue($manager::canViewForRecord($this->processo, \App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity::class));
+        $this->assertFalse($manager::canViewForRecord($this->processo, \App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity::class));
+    }
+
+    public function test_rota_seed_aqui_eh_restrita_a_admin_e_executa_o_seeder(): void
+    {
+        $this->post('/seed-aqui')->assertStatus(403);
+
+        $this->actingAs($this->demandante);
+        $this->get('/seed-aqui')->assertStatus(403);
+        $this->post('/seed-aqui')->assertStatus(403);
+
+        $this->actingAs($this->admin);
+        $this->get('/seed-aqui')->assertOk()->assertSee('Confirmar e rodar o seed');
+
+        Demand::query()->delete();
+
+        $this->post('/seed-aqui')->assertOk()->assertJson(['status' => 'success']);
+        $this->assertTrue(Demand::exists());
+    }
+
     public function test_bloqueia_conclusao_quando_possui_subdemandas_pendentes(): void
     {
         $statusQuitando = ProcessStatus::where('name', 'Quitando')->firstOrFail();
@@ -249,6 +335,7 @@ class ProcessoAquiE2ETest extends TestCase
         $statusEncerrada = ProcessStatus::where('system_key', 'closed')->firstOrFail();
 
         $demanda = Demand::factory()->create([
+            'title' => 'Demanda Aguardando Avaliacao',
             'entity_id' => $this->processo->id,
             'process_status_id' => $statusEncerrada->id,
             'requested_by' => $this->demandante->id,
@@ -302,12 +389,9 @@ class ProcessoAquiE2ETest extends TestCase
             'status' => DemandStatusEnum::DRAFT,
         ]);
 
-        // SLA deve ter sido calculado automaticamente (120 horas)
-        $this->assertNotNull($demanda->sla_due_at);
-        $this->assertEquals(
-            now()->addHours(120)->format('d/m/Y'),
-            $demanda->sla_due_at->format('d/m/Y')
-        );
+        // Rascunho não tem prazo: o SLA só corre a partir do envio
+        $this->assertNull($demanda->sla_due_at);
+        $this->assertNull($demanda->started_at);
 
         // 2. Transição para a primeira situação de atendimento (Licitando)
         $transition = StatusTransition::where('entity_id', $this->processo->id)
@@ -320,6 +404,12 @@ class ProcessoAquiE2ETest extends TestCase
 
         $this->assertNotNull($demanda->started_at);
         $this->assertEquals(DemandStatusEnum::ACTIVE, $demanda->status);
+
+        // SLA calculado no envio (120 horas)
+        $this->assertEquals(
+            now()->addHours(120)->format('d/m/Y'),
+            $demanda->sla_due_at->format('d/m/Y')
+        );
 
         // 3. Verifica que a rota de PDF exibe o documento com sucesso sem 'Sem prazo'
         $this->actingAs($this->demandante);
@@ -334,6 +424,7 @@ class ProcessoAquiE2ETest extends TestCase
 
         $demanda = Demand::factory()->create([
             'entity_id' => $this->processo->id,
+            'client_id' => \App\Models\Client::first()?->id,
             'process_status_id' => $statusNova->id,
             'requested_by' => $this->demandante->id,
             'created_by' => $this->demandante->id,

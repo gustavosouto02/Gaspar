@@ -4,18 +4,30 @@ namespace App\Filament\Resources;
 
 use App\Enums\DemandPriorityEnum;
 use App\Enums\DemandStatusEnum;
-use App\Enums\ProcessStatusColorEnum;
+use App\Enums\FieldPermissionEnum;
+use App\Enums\UserRoleEnum;
 use App\Filament\Resources\DemandResource\Pages;
-use App\Filament\Resources\DemandResource\RelationManagers;
+use App\Models\ActivityLog;
 use App\Models\CustomEntity;
 use App\Models\Demand;
+use App\Models\DemandFieldValue;
 use App\Models\ProcessStatus;
+use App\Models\Project;
+use App\Models\Supplier;
+use App\Models\User;
+use App\Services\CustomFieldComponentFactory;
+use App\Services\CustomFieldValueFormatter;
+use App\Services\FieldPermissionResolver;
+use App\Services\MoneyFieldVisibility;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\HtmlString;
 
 class DemandResource extends Resource
 {
@@ -47,14 +59,14 @@ class DemandResource extends Resource
                                     ->schema([
                                         Forms\Components\Placeholder::make('parent_link')
                                             ->label('Demanda Mãe:')
-                                            ->content(fn ($record) => $record?->parent_demand_id 
-                                                ? new \Illuminate\Support\HtmlString('<a href="'.DemandResource::getUrl('edit', ['record' => $record->parent_demand_id]).'" class="text-primary-600 underline font-semibold">Acessar Demanda Mãe: ' . e($record->parent?->title) . ' (#' . strtoupper(substr($record->parent_demand_id, 0, 8)) . ')</a>') 
+                                            ->content(fn ($record) => $record?->parent_demand_id
+                                                ? new HtmlString('<a href="'.DemandResource::getUrl('edit', ['record' => $record->parent_demand_id]).'" class="text-primary-600 underline font-semibold">Acessar Demanda Mãe: '.e($record->parent?->title).' ('.($record->parent?->code ?? '#'.strtoupper(substr($record->parent_demand_id, 0, 8))).')</a>')
                                                 : '-')
                                             ->visible(fn ($record) => (bool) $record?->parent_demand_id),
 
                                         Forms\Components\Placeholder::make('id_label')
-                                            ->label('Demanda número:')
-                                            ->content(fn ($record) => $record ? '#' . strtoupper(substr($record->id, 0, 8)) : 'NOVA'),
+                                            ->label('Número:')
+                                            ->content(fn ($record) => $record ? ($record->code ?? '#'.strtoupper(substr($record->id, 0, 8))) : 'NOVA'),
 
                                         Forms\Components\Placeholder::make('created_at_label')
                                             ->label('Data de criação:')
@@ -62,23 +74,36 @@ class DemandResource extends Resource
 
                                         Forms\Components\Select::make('entity_id')
                                             ->label('Processo:')
-                                            ->default(request()->query('entity_id'))
-                                            ->options(fn () => \App\Models\CustomEntity::with('macroprocess')->where('is_active', true)->get()->pluck('full_display_name', 'id'))
+                                            // ?entity_id= de versão que não é a vigente é ignorado
+                                            ->default(fn () => static::currentEntityIdFromQuery())
+                                            // Nova demanda só nasce em processo ativo e na versão vigente;
+                                            // ao editar, a versão da própria demanda continua na lista
+                                            ->options(fn (?Demand $record) => CustomEntity::with('macroprocess')
+                                                ->where(function ($query) use ($record) {
+                                                    $query->where(fn ($q) => $q->where('is_active', true)->current());
+                                                    if ($record?->entity_id) {
+                                                        $query->orWhere('id', $record->entity_id);
+                                                    }
+                                                })
+                                                ->get()
+                                                ->pluck('full_display_name', 'id'))
+                                            ->rules([
+                                                fn (string $operation) => function (string $attribute, $value, \Closure $fail) use ($operation) {
+                                                    if ($operation === 'create' && filled($value) && ! CustomEntity::current()->whereKey($value)->exists()) {
+                                                        $fail('Este processo não está na versão vigente. Selecione a versão vigente do processo.');
+                                                    }
+                                                },
+                                            ])
                                             ->searchable()
                                             ->required()
                                             ->disabled(fn (string $operation) => $operation === 'edit')
                                             ->live()
                                             ->afterStateUpdated(function (Forms\Set $set, $state) {
                                                 if ($state) {
-                                                    $entity = \App\Models\CustomEntity::find($state);
+                                                    $entity = CustomEntity::find($state);
                                                     if ($entity) {
-                                                        // Tenta buscar a situação "Nova"
-                                                        $nova = $entity->processStatuses()->where('system_key', 'new')->first();
-                                                        // Se não tiver "Nova", pega a primeira que achar
-                                                        if (! $nova) {
-                                                            $nova = $entity->processStatuses()->orderBy('display_order')->first();
-                                                        }
-                                                        $set('process_status_id', $nova?->id);
+                                                        // Situação "Nova" ou, sem ela, a primeira do processo
+                                                        $set('process_status_id', $entity->initialProcessStatus()?->id);
                                                     } else {
                                                         $set('process_status_id', null);
                                                     }
@@ -89,11 +114,21 @@ class DemandResource extends Resource
 
                                         Forms\Components\Select::make('process_status_id')
                                             ->label('Situação:')
+                                            // Processo pré-selecionado por ?entity_id= não dispara o afterStateUpdated
+                                            // do select de processo: a situação inicial vem por default
+                                            ->default(fn () => ($entityId = static::currentEntityIdFromQuery())
+                                                ? CustomEntity::find($entityId)?->initialProcessStatus()?->id
+                                                : null)
                                             ->options(function (Get $get) {
                                                 $entityId = $get('entity_id');
-                                                if (! $entityId) return [];
-                                                $entity = \App\Models\CustomEntity::find($entityId);
-                                                if (! $entity) return [];
+                                                if (! $entityId) {
+                                                    return [];
+                                                }
+                                                $entity = CustomEntity::find($entityId);
+                                                if (! $entity) {
+                                                    return [];
+                                                }
+
                                                 return $entity->processStatuses()->withoutConditional()->pluck('name', 'process_statuses.id');
                                             })
                                             ->disabled()
@@ -107,15 +142,50 @@ class DemandResource extends Resource
                                             ->relationship('client', 'name')
                                             ->searchable()
                                             ->preload()
-                                            ->nullable(),
+                                            ->required(),
 
                                         Forms\Components\Select::make('project_id')
                                             ->label('Projeto:')
                                             ->default(request()->query('project_id'))
-                                            ->relationship('project', 'name')
+                                            ->options(fn () => ['none' => 'Sem vínculo'] + Project::query()
+                                                ->orderBy('acronym')
+                                                ->orderBy('name')
+                                                ->get()
+                                                ->mapWithKeys(fn (Project $project) => [$project->id => $project->display_name])
+                                                ->all())
                                             ->searchable()
-                                            ->preload()
-                                            ->nullable(),
+                                            ->required()
+                                            ->afterStateHydrated(function (Forms\Components\Select $component, $state, $record) {
+                                                if ($record && blank($state)) {
+                                                    $component->state('none');
+                                                }
+                                            })
+                                            ->dehydrateStateUsing(fn ($state) => $state === 'none' ? null : $state),
+
+                                        Forms\Components\Select::make('supplier_id')
+                                            ->label('Fornecedor:')
+                                            ->default(request()->query('supplier_id'))
+                                            ->options(function (?Demand $record): array {
+                                                $suppliers = Supplier::query()->orderBy('name')->pluck('name', 'id')->all();
+
+                                                if ($record?->supplier_id && ! isset($suppliers[$record->supplier_id])) {
+                                                    $trashed = Supplier::withTrashed()->find($record->supplier_id);
+                                                    if ($trashed) {
+                                                        $suppliers[$trashed->id] = $trashed->name.' (excluído)';
+                                                    }
+                                                }
+
+                                                return ['none' => 'Não atua'] + $suppliers;
+                                            })
+                                            ->in(fn (Forms\Components\Select $component): array => array_keys($component->getOptions()))
+                                            ->searchable()
+                                            ->required()
+                                            ->afterStateHydrated(function (Forms\Components\Select $component, $state, $record) {
+                                                if ($record && blank($state)) {
+                                                    $component->state('none');
+                                                }
+                                            })
+                                            ->dehydrateStateUsing(fn ($state) => $state === 'none' ? null : $state),
 
                                         Forms\Components\Select::make('requested_by')
                                             ->label('Demandante:')
@@ -127,28 +197,35 @@ class DemandResource extends Resource
                                             ->disabled()
                                             ->dehydrated(),
 
-                                        Forms\Components\Placeholder::make('current_responsibles_label')
+                                        Forms\Components\TextInput::make('current_responsibles_label')
                                             ->label('Responsável:')
-                                            ->content(fn ($record) => $record ? $record->current_responsibles : 'Atribuição automática...'),
+                                            ->disabled()
+                                            ->dehydrated(false)
+                                            ->placeholder('—')
+                                            ->afterStateHydrated(function (Forms\Components\TextInput $component, $record) {
+                                                $component->state($record ? $record->current_responsibles : null);
+                                            }),
                                     ]),
 
                                 Forms\Components\Group::make()
                                     ->schema([
                                         Forms\Components\Placeholder::make('sla_due_at_label')
                                             ->label('Prazo de atendimento:')
-                                            ->content(function ($record, Forms\Get $get) {
-                                                if ($record && $record->sla_due_at) {
+                                            ->content(function ($record, Get $get) {
+                                                if ($record?->deadline) {
                                                     $isClosed = in_array($record->status?->value, ['CLOSED', 'EVALUATED']);
-                                                    $vencido = $record->sla_due_at->isPast() && ! $isClosed;
-                                                    return $record->sla_due_at->format('d/m/Y H:i') . ($vencido ? ' (Vencido)' : '');
+                                                    $vencido = $record->deadline->isPast() && ! $isClosed;
+
+                                                    return $record->deadline->format('d/m/Y H:i').($vencido ? ' (Vencido)' : '');
                                                 }
 
                                                 $entityId = $get('entity_id') ?? $record?->entity_id;
                                                 if ($entityId) {
-                                                    $entity = \App\Models\CustomEntity::find($entityId);
+                                                    $entity = CustomEntity::find($entityId);
                                                     if ($entity && $entity->sla_hours) {
                                                         $dias = round($entity->sla_hours / 24, 1);
                                                         $previsao = now()->addHours($entity->sla_hours)->format('d/m/Y H:i');
+
                                                         return "{$entity->sla_hours}h (~{$dias} dias) — Previsão: {$previsao}";
                                                     }
                                                 }
@@ -197,6 +274,7 @@ class DemandResource extends Resource
                         $get('entity_id'),
                         $record?->process_status_id ?? $get('process_status_id'),
                         auth()->user(),
+                        $record,
                     ))
                     ->columns(2)
                     ->visible(fn (Get $get) => filled($get('entity_id')))
@@ -208,7 +286,13 @@ class DemandResource extends Resource
                             ->label('Registrar Subdemanda')
                             ->icon('heroicon-m-plus')
                             ->color('warning')
-                            ->url(fn ($record) => $record ? \App\Filament\Resources\DemandResource::getUrl('create', ['parent_demand_id' => $record->id]) : null)
+                            ->visible(fn ($record) => (bool) $record?->acceptsSubdemands())
+                            ->url(fn ($record) => $record ? DemandResource::getUrl('create', [
+                                'parent_demand_id' => $record->id,
+                                'client_id' => $record->client_id,
+                                'project_id' => $record->project_id ?? 'none',
+                                'supplier_id' => $record->supplier_id ?? 'none',
+                            ]) : null),
                     ])
                     ->schema([
                         Forms\Components\ViewField::make('demand_subdemands')
@@ -218,7 +302,7 @@ class DemandResource extends Resource
                     ->visible(fn ($record) => $record !== null)
                     ->collapsible(),
 
-                Forms\Components\Section::make('Tratamento')
+                Forms\Components\Section::make('Comentários:')
                     ->schema([
                         Forms\Components\ViewField::make('treatments_timeline')
                             ->view('filament.forms.components.demand-timeline')
@@ -230,16 +314,29 @@ class DemandResource extends Resource
 
                 Forms\Components\Hidden::make('created_by')
                     ->default(fn () => auth()->id()),
-                    
+
                 Forms\Components\Hidden::make('status')
-                    ->default(\App\Enums\DemandStatusEnum::ACTIVE->value),
-                    
+                    ->default(DemandStatusEnum::ACTIVE->value),
+
                 Forms\Components\Hidden::make('priority')
-                    ->default(\App\Enums\DemandPriorityEnum::MEDIUM->value),
+                    ->default(DemandPriorityEnum::MEDIUM->value),
 
                 Forms\Components\Hidden::make('parent_demand_id')
                     ->default(request()->query('parent_demand_id')),
             ]);
+    }
+
+    /**
+     * Processo pré-selecionado por ?entity_id=, só quando for a versão vigente
+     * (nova demanda nunca nasce em versão antiga)
+     */
+    public static function currentEntityIdFromQuery(): ?string
+    {
+        $entityId = request()->query('entity_id');
+
+        return filled($entityId) && CustomEntity::current()->whereKey($entityId)->exists()
+            ? (string) $entityId
+            : null;
     }
 
     /**
@@ -248,20 +345,22 @@ class DemandResource extends Resource
      * Quando situação e usuário são informados, aplica a matriz de permissões
      * de campos (obrigatório/opcional/somente leitura/oculto).
      */
-    public static function buildDynamicFieldSchema(?string $entityId, ?string $processStatusId = null, ?\App\Models\User $user = null): array
+    public static function buildDynamicFieldSchema(?string $entityId, ?string $processStatusId = null, ?User $user = null, ?Demand $record = null): array
     {
         if (! $entityId) {
             return [];
         }
 
-        $entity = \App\Models\CustomEntity::find($entityId);
+        $entity = CustomEntity::find($entityId);
         if (! $entity) {
             return [];
         }
 
         $fields = $entity->fields()->get();
+        $statusRecord = $processStatusId ? ProcessStatus::find($processStatusId) : null;
+        $historyFields = static::historyFieldsSchema($record, $entity, $fields, $statusRecord, $user);
 
-        if ($fields->isEmpty()) {
+        if ($fields->isEmpty() && empty($historyFields)) {
             return [
                 Forms\Components\Placeholder::make('no_fields')
                     ->label('')
@@ -270,69 +369,135 @@ class DemandResource extends Resource
             ];
         }
 
-        $permissions  = null;
-        $statusRecord = $processStatusId ? \App\Models\ProcessStatus::find($processStatusId) : null;
+        $permissions = null;
 
         if ($statusRecord && $user) {
-            $permissions = app(\App\Services\FieldPermissionResolver::class)->resolve($entity, $statusRecord, $user);
+            $permissions = app(FieldPermissionResolver::class)->resolve($entity, $statusRecord, $user);
         }
+
+        $fieldFactory = app(CustomFieldComponentFactory::class);
 
         $schema = [];
         foreach ($fields as $field) {
-            $key       = "field_data.{$field->key}";
-            $component = match ($field->field_type) {
-                \App\Enums\FieldTypeEnum::TEXT     => Forms\Components\TextInput::make($key),
-                \App\Enums\FieldTypeEnum::TEXTAREA => Forms\Components\Textarea::make($key)->rows(3),
-                \App\Enums\FieldTypeEnum::NUMBER   => Forms\Components\TextInput::make($key)->numeric(),
-                \App\Enums\FieldTypeEnum::DATE     => Forms\Components\DatePicker::make($key),
-                \App\Enums\FieldTypeEnum::SELECT   => Forms\Components\Select::make($key)
-                    ->options($field->options_json
-                        ? array_combine($field->options_json, $field->options_json)
-                        : []),
-                \App\Enums\FieldTypeEnum::RADIO    => Forms\Components\Radio::make($key)
-                    ->options($field->options_json
-                        ? array_combine($field->options_json, $field->options_json)
-                        : []),
-                \App\Enums\FieldTypeEnum::CHECKBOX => Forms\Components\Toggle::make($key),
-                \App\Enums\FieldTypeEnum::EMAIL    => Forms\Components\TextInput::make($key)->email(),
-                default                            => Forms\Components\TextInput::make($key),
-            };
-
-            $component->label($field->name);
+            $component = $fieldFactory->make($field, "field_data.{$field->key}");
 
             if ($permissions === null) {
                 // Sem situação/usuário resolvidos, mantém o comportamento original
                 $component->required($field->is_required);
             } else {
-                match ($permissions[$field->id] ?? \App\Enums\FieldPermissionEnum::OPTIONAL) {
-                    \App\Enums\FieldPermissionEnum::HIDDEN => $component->hidden(),
-                    \App\Enums\FieldPermissionEnum::READONLY => $component->disabled()->dehydrated(false),
+                match ($permissions[$field->id] ?? FieldPermissionEnum::OPTIONAL) {
+                    FieldPermissionEnum::HIDDEN => $component->hidden(),
+                    FieldPermissionEnum::READONLY => $component->disabled()->dehydrated(false),
                     // Rascunho ("Salvar" na criação ou edição de rascunho) ignora a obrigatoriedade
-                    \App\Enums\FieldPermissionEnum::REQUIRED => $component->required(
+                    FieldPermissionEnum::REQUIRED => $component->required(
                         fn ($livewire) => ! method_exists($livewire, 'isSavingDraft') || ! $livewire->isSavingDraft()
                     ),
-                    \App\Enums\FieldPermissionEnum::OPTIONAL => $component->required(false),
+                    FieldPermissionEnum::OPTIONAL => $component->required(false),
                 };
-            }
-
-            if (method_exists($component, 'placeholder') && $field->placeholder) {
-                $component->placeholder($field->placeholder);
-            }
-
-            if ($field->default_value) {
-                $component->default($field->default_value);
             }
 
             $schema[] = $component;
         }
 
-        return $schema;
+        return array_merge($schema, $historyFields);
+    }
+
+    /**
+     * Campos que a demanda preencheu mas que não fazem mais parte do processo
+     * (desvinculados ou excluídos). Aparecem só como texto, com o valor da época:
+     * sem estado em field_data (a chave do campo não é única) e sem validação.
+     *
+     * @param  Collection<int, \App\Models\CustomField>  $currentFields
+     * @return array<int, Forms\Components\Component>
+     */
+    private static function historyFieldsSchema(?Demand $record, CustomEntity $entity, \Illuminate\Support\Collection $currentFields, ?ProcessStatus $status, ?User $user): array
+    {
+        $formatter = app(CustomFieldValueFormatter::class);
+
+        return static::visibleHistoryValues($record, $entity, $currentFields, $status, $user)
+            ->map(fn (DemandFieldValue $fv) => Forms\Components\Placeholder::make("history_{$fv->custom_field_id}")
+                ->label($fv->customField->name.' (fora do formulário atual)')
+                ->content($formatter->format($fv->customField, $fv->value)))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Valores de campos fora do processo que o usuário pode ver. Segue a mesma
+     * regra do PDF e do relatório: descarta os ocultos pela matriz de permissões
+     * e os de moeda que o usuário não pode ver.
+     *
+     * @param  Collection<int, \App\Models\CustomField>  $currentFields
+     * @return \Illuminate\Support\Collection<int, DemandFieldValue>
+     */
+    public static function visibleHistoryValues(?Demand $record, CustomEntity $entity, \Illuminate\Support\Collection $currentFields, ?ProcessStatus $status, ?User $user): \Illuminate\Support\Collection
+    {
+        if (! $record) {
+            return collect();
+        }
+
+        $values = $record->fieldValues()
+            ->whereNotIn('custom_field_id', $currentFields->pluck('id')->all())
+            ->with('customField')
+            ->get()
+            ->filter(fn (DemandFieldValue $fv) => $fv->customField && filled($fv->value));
+
+        if ($values->isEmpty()) {
+            return $values;
+        }
+
+        $permissions = $status && $user
+            ? app(FieldPermissionResolver::class)->resolveFor($entity, $status, $user, $values->pluck('customField')->unique('id'))
+            : [];
+        $money = app(MoneyFieldVisibility::class);
+
+        return $values->reject(fn (DemandFieldValue $fv) => ($permissions[$fv->custom_field_id] ?? null) === FieldPermissionEnum::HIDDEN
+            || $money->isHiddenFor($user, $fv->customField, $entity));
+    }
+
+    /**
+     * Valores gravados para preencher field_data ao abrir a demanda. Só entram
+     * campos atuais do processo e nunca os ocultos para o usuário na situação
+     * atual (o estado do Livewire vai inteiro para o navegador).
+     *
+     * @return array<string, mixed> mapa key => valor
+     */
+    public static function fieldDataForFill(Demand $demand, ?User $user = null): array
+    {
+        $entity = $demand->entity;
+        if (! $entity) {
+            return [];
+        }
+
+        $fields = $entity->fields()->get();
+
+        $status = $demand->processStatus;
+        $hidden = $status && $user
+            ? array_keys(array_filter(
+                app(FieldPermissionResolver::class)->resolveFor($entity, $status, $user, $fields),
+                fn (FieldPermissionEnum $permission) => $permission === FieldPermissionEnum::HIDDEN
+            ))
+            : [];
+
+        $keys = $fields->reject(fn ($field) => in_array($field->id, $hidden, true))->pluck('key', 'id');
+
+        $data = [];
+        foreach ($demand->fieldValues()->whereIn('custom_field_id', $keys->keys())->get() as $fv) {
+            $data[$keys[$fv->custom_field_id]] = $fv->value;
+        }
+
+        return $data;
     }
 
     public static function table(Table $table): Table
     {
         return $table
             ->columns([
+                Tables\Columns\TextColumn::make('code')
+                    ->label('Número')
+                    ->searchable()
+                    ->sortable(),
+
                 Tables\Columns\TextColumn::make('title')
                     ->label('Título')
                     ->searchable(query: fn ($query, string $search) => $query->globalSearch($search))
@@ -348,9 +513,7 @@ class DemandResource extends Resource
                 Tables\Columns\TextColumn::make('processStatus.name')
                     ->label('Situação')
                     ->badge()
-                    ->color(fn ($record) => $record->processStatus
-                        ? ProcessStatusColorEnum::tryFrom($record->processStatus->color)?->filamentColor() ?? 'gray'
-                        : 'gray')
+                    ->color(fn ($record) => $record->processStatus?->badgeColor() ?? 'gray')
                     ->placeholder('—'),
 
                 Tables\Columns\TextColumn::make('priority')
@@ -375,6 +538,7 @@ class DemandResource extends Resource
 
                 Tables\Columns\TextColumn::make('sla_due_at')
                     ->label('Prazo')
+                    ->getStateUsing(fn (Demand $record) => $record->deadline)
                     ->dateTime('d/m/Y')
                     ->sortable()
                     ->toggleable(),
@@ -389,7 +553,7 @@ class DemandResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('entity_id')
                     ->label('Processo')
-                    ->options(fn () => \App\Models\CustomEntity::with('macroprocess')->get()->pluck('full_display_name', 'id'))
+                    ->options(fn () => CustomEntity::versionedFilterOptions())
                     ->searchable(),
 
                 Tables\Filters\SelectFilter::make('process_status_id')
@@ -410,7 +574,8 @@ class DemandResource extends Resource
 
                 Tables\Filters\SelectFilter::make('project_id')
                     ->label('Projeto')
-                    ->relationship('project', 'name'),
+                    ->relationship('project', 'name', modifyQueryUsing: fn ($query) => $query->orderBy('acronym')->orderBy('name'))
+                    ->getOptionLabelFromRecordUsing(fn ($record) => $record->display_name),
 
                 Tables\Filters\SelectFilter::make('requested_by')
                     ->label('Demandante')
@@ -457,10 +622,52 @@ class DemandResource extends Resource
                     ->requiresConfirmation()
                     ->modalHeading('Cancelar Demanda')
                     ->modalDescription('Tem certeza que deseja cancelar esta demanda? Ela continuará salva, mas seu status será alterado para Cancelada.')
-                    ->action(fn (Demand $record) => $record->update(['status' => \App\Enums\DemandStatusEnum::CANCELED->value, 'completed_at' => now()]))
-                    ->visible(fn (Demand $record) => 
-                        auth()->user()->user_role === \App\Enums\UserRoleEnum::ADMIN
-                        || $record->requested_by === auth()->id()
+                    ->action(function (Demand $record) {
+                        if ($record->hasPendingChildren()) {
+                            Notification::make()
+                                ->title('Não é possível cancelar a demanda')
+                                ->body('Esta demanda possui subdemandas pendentes. Conclua ou cancele-as primeiro.')
+                                ->danger()
+                                ->send();
+
+                            return;
+                        }
+
+                        $canceledStatus = ProcessStatus::findBySystemKey('canceled');
+                        $oldStatusId = $record->process_status_id;
+                        $oldStatusName = $record->processStatus?->name ?? '—';
+                        $newStatusName = $canceledStatus?->name ?? 'Cancelada';
+
+                        $record->update([
+                            'status' => DemandStatusEnum::CANCELED->value,
+                            'completed_at' => now(),
+                            'process_status_id' => $canceledStatus ? $canceledStatus->id : $record->process_status_id,
+                        ]);
+
+                        ActivityLog::create([
+                            'user_id' => auth()->id(),
+                            'event' => 'transition',
+                            'auditable_type' => Demand::class,
+                            'auditable_id' => (string) $record->id,
+                            'old_values' => ['process_status_id' => $oldStatusId, 'status_name' => $oldStatusName],
+                            'new_values' => [
+                                'process_status_id' => $canceledStatus?->id ?? $oldStatusId,
+                                'status_name' => $newStatusName,
+                                'action' => 'Cancelamento da Demanda',
+                            ],
+                            'ip_address' => request()->ip(),
+                            'user_agent' => request()->userAgent(),
+                            'created_at' => now(),
+                        ]);
+
+                        Notification::make()->title('Demanda cancelada com sucesso!')->success()->send();
+                    })
+                    ->visible(
+                        fn (Demand $record) => ! $record->processStatus?->isCanceled()
+                            && ! $record->processStatus?->isClosed()
+                            && ! $record->processStatus?->isEvaluated()
+                            && (auth()->user()->user_role === UserRoleEnum::ADMIN
+                                || $record->requested_by === auth()->id())
                     ),
             ])
             ->bulkActions([
@@ -470,8 +677,47 @@ class DemandResource extends Resource
                         ->icon('heroicon-o-x-circle')
                         ->color('danger')
                         ->requiresConfirmation()
-                        ->action(fn (\Illuminate\Database\Eloquent\Collection $records) => $records->each(fn ($record) => $record->update(['status' => \App\Enums\DemandStatusEnum::CANCELED->value, 'completed_at' => now()])))
-                        ->visible(fn () => auth()->user()->user_role === \App\Enums\UserRoleEnum::ADMIN),
+                        ->action(function (Collection $records) {
+                            $canceledStatus = ProcessStatus::findBySystemKey('canceled');
+                            $canceledCount = 0;
+                            foreach ($records as $record) {
+                                if ($record->hasPendingChildren()) {
+                                    continue;
+                                }
+                                if ($record->processStatus?->isCanceled() || $record->processStatus?->isClosed() || $record->processStatus?->isEvaluated()) {
+                                    continue;
+                                }
+                                $oldStatusId = $record->process_status_id;
+                                $oldStatusName = $record->processStatus?->name ?? '—';
+                                $newStatusName = $canceledStatus?->name ?? 'Cancelada';
+
+                                $record->update([
+                                    'status' => DemandStatusEnum::CANCELED->value,
+                                    'completed_at' => now(),
+                                    'process_status_id' => $canceledStatus ? $canceledStatus->id : $record->process_status_id,
+                                ]);
+
+                                ActivityLog::create([
+                                    'user_id' => auth()->id(),
+                                    'event' => 'transition',
+                                    'auditable_type' => Demand::class,
+                                    'auditable_id' => (string) $record->id,
+                                    'old_values' => ['process_status_id' => $oldStatusId, 'status_name' => $oldStatusName],
+                                    'new_values' => [
+                                        'process_status_id' => $canceledStatus?->id ?? $oldStatusId,
+                                        'status_name' => $newStatusName,
+                                        'action' => 'Cancelamento da Demanda',
+                                    ],
+                                    'ip_address' => request()->ip(),
+                                    'user_agent' => request()->userAgent(),
+                                    'created_at' => now(),
+                                ]);
+
+                                $canceledCount++;
+                            }
+                            Notification::make()->title("{$canceledCount} demanda(s) cancelada(s) com sucesso!")->success()->send();
+                        })
+                        ->visible(fn () => auth()->user()->user_role === UserRoleEnum::ADMIN),
                 ]),
             ])
             ->recordUrl(fn (Demand $record): string => Pages\ViewDemand::getUrl(['record' => $record]));
@@ -487,10 +733,10 @@ class DemandResource extends Resource
     public static function getPages(): array
     {
         return [
-            'index'  => Pages\ListDemands::route('/'),
+            'index' => Pages\ListDemands::route('/'),
             'create' => Pages\CreateDemand::route('/create'),
-            'view'   => Pages\ViewDemand::route('/{record}'),
-            'edit'   => Pages\EditDemand::route('/{record}/edit'),
+            'view' => Pages\ViewDemand::route('/{record}'),
+            'edit' => Pages\EditDemand::route('/{record}/edit'),
         ];
     }
 }

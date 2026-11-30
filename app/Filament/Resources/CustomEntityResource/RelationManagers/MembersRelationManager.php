@@ -2,15 +2,18 @@
 
 namespace App\Filament\Resources\CustomEntityResource\RelationManagers;
 
+use App\Enums\UserRoleEnum;
+use App\Filament\Resources\Concerns\LocksProcessStructure;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
 use Filament\Tables\Table;
-use App\Enums\ProcessStatusColorEnum;
 
 class MembersRelationManager extends RelationManager
 {
+    use LocksProcessStructure;
+
     protected static string $relationship = 'members';
 
     protected static ?string $title = 'Papéis no Processo';
@@ -45,8 +48,14 @@ class MembersRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            ->description(fn () => $this->structureLockedNotice())
             ->recordTitleAttribute('user.name')
             ->columns([
+                Tables\Columns\TextColumn::make('user.code')
+                    ->label('Número')
+                    ->searchable()
+                    ->sortable(),
+
                 Tables\Columns\TextColumn::make('user.name')
                     ->label('Usuário')
                     ->searchable()
@@ -55,18 +64,26 @@ class MembersRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('user.user_role')
                     ->label('Perfil do Sistema')
                     ->badge()
-                    ->sortable(),
+                    ->sortable()
+                    ->visible(fn () => auth()->user()?->user_role === UserRoleEnum::ADMIN),
 
                 Tables\Columns\TextColumn::make('processRole.name')
                     ->label('Papel no Processo')
                     ->badge()
-                    ->color(fn ($record) => $record->processRole
-                        ? ProcessStatusColorEnum::tryFrom($record->processRole->color)?->filamentColor() ?? 'gray'
-                        : 'gray')
+                    ->color('gray')
                     ->sortable(),
             ])
             ->headerActions([
-                Tables\Actions\CreateAction::make(),
+                Tables\Actions\CreateAction::make()
+                    ->label('Vincular Papel')
+                    ->color('primary')
+                    ->modalHeading('Vincular Papel')
+                    ->modalSubmitActionLabel('Vincular')
+                    // O Filament não tem um setter só para o rótulo do "criar outro": o botão é redeclarado
+                    ->extraModalFooterActions(fn (Tables\Actions\CreateAction $action): array => [
+                        $action->makeModalSubmitAction('createAnother', arguments: ['another' => true])
+                            ->label('Salvar e vincular outro'),
+                    ]),
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),

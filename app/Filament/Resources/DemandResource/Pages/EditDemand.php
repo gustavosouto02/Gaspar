@@ -2,32 +2,38 @@
 
 namespace App\Filament\Resources\DemandResource\Pages;
 
-use App\Enums\ProcessStatusColorEnum;
+use App\Enums\DemandStatusEnum;
+use App\Enums\FieldPermissionEnum;
 use App\Filament\Resources\DemandResource;
-use App\Models\ActivityLog;
-use App\Models\CustomField;
+use App\Filament\Resources\DemandResource\Pages\Concerns\AdvancesSubmittedDemand;
+use App\Filament\Resources\DemandResource\Pages\Concerns\HasDemandHeaderActions;
+use App\Filament\Resources\DemandResource\Widgets\DemandEvaluationWidget;
+use App\Models\CustomEntity;
+use App\Models\Demand;
+use App\Models\DemandComment;
 use App\Models\DemandFieldValue;
-use App\Models\StatusTransition;
-use Filament\Actions;
+use App\Services\FieldPermissionResolver;
+use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
-use Illuminate\Support\Str;
-
-use App\Filament\Resources\DemandResource\Pages\Concerns\HasDemandHeaderActions;
+use Livewire\Attributes\Locked;
 
 class EditDemand extends EditRecord
 {
+    use AdvancesSubmittedDemand;
     use HasDemandHeaderActions;
 
     protected static string $resource = DemandResource::class;
 
     public string $new_treatment = '';
 
-    public function addTreatment()
+    public function addTreatment(): void
     {
-        if (empty(trim($this->new_treatment))) return;
+        if (empty(trim($this->new_treatment))) {
+            return;
+        }
 
-        \App\Models\DemandComment::create([
+        DemandComment::create([
             'demand_id' => $this->record->id,
             'user_id' => auth()->id(),
             'comment' => $this->new_treatment,
@@ -35,8 +41,8 @@ class EditDemand extends EditRecord
 
         $this->new_treatment = '';
 
-        \Filament\Notifications\Notification::make()
-            ->title('Tratamento adicionado com sucesso!')
+        Notification::make()
+            ->title('Comentário registrado com sucesso!')
             ->success()
             ->send();
     }
@@ -45,26 +51,24 @@ class EditDemand extends EditRecord
 
     /**
      * Ao carregar o form para edição, injeta os valores salvos em
-     * demand_field_values de volta no namespace field_data.{key}.
+     * demand_field_values de volta no namespace field_data.{key}. Só campos atuais do
+     * processo e visíveis ao usuário: os fora do processo viram texto (histórico).
      */
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        $fieldValues = $this->getRecord()
-            ->fieldValues()
-            ->with('customField')
-            ->get();
-
-        foreach ($fieldValues as $fv) {
-            if ($fv->customField) {
-                $data['field_data'][$fv->customField->key] = $fv->value;
-            }
+        foreach (DemandResource::fieldDataForFill($this->getRecord(), auth()->user()) as $key => $value) {
+            $data['field_data'][$key] = $value;
         }
 
         return $data;
     }
 
     private array $fieldData = [];
+
     private ?string $newTreatment = null;
+
+    // Só o servidor liga (em submitDraft): o navegador não pode forjar o envio chamando save()
+    #[Locked]
     public bool $isSubmittingDraft = false;
 
     /**
@@ -74,7 +78,7 @@ class EditDemand extends EditRecord
      */
     public function isSavingDraft(): bool
     {
-        return $this->record->status === \App\Enums\DemandStatusEnum::DRAFT && ! $this->isSubmittingDraft;
+        return $this->record->status === DemandStatusEnum::DRAFT && ! $this->isSubmittingDraft;
     }
 
     /**
@@ -89,16 +93,23 @@ class EditDemand extends EditRecord
         $this->newTreatment = $data['new_treatment'] ?? null;
         unset($data['new_treatment']);
 
-        if ($this->isSubmittingDraft) {
-            $data['status'] = \App\Enums\DemandStatusEnum::ACTIVE->value;
+        // Definidos pelo sistema ou pelo fluxo, nunca pelo salvar: campo oculto ou desabilitado
+        // não é garantia, então o que vier do navegador é descartado
+        unset(
+            $data['entity_id'],
+            $data['process_status_id'],
+            $data['status'],
+            $data['priority'],
+            $data['requested_by'],
+            $data['created_by'],
+            $data['parent_demand_id'],
+        );
 
-            $entityId = $data['entity_id'] ?? $this->record->entity_id;
-            if (! empty($entityId) && empty($this->record->sla_due_at)) {
-                $entity = \App\Models\CustomEntity::find($entityId);
-                if ($entity && $entity->sla_hours) {
-                    $data['sla_due_at'] = now()->addHours($entity->sla_hours);
-                }
-            }
+        if ($this->isSubmittingDraft) {
+            $data['status'] = DemandStatusEnum::ACTIVE->value;
+
+            // O SLA conta a partir do envio, mesmo que o rascunho tenha um prazo antigo gravado
+            $data['sla_due_at'] = Demand::slaDeadlineFor($this->record->entity_id);
         }
 
         return $data;
@@ -115,44 +126,42 @@ class EditDemand extends EditRecord
         );
 
         if ($this->newTreatment) {
-            \App\Models\DemandComment::create([
+            DemandComment::create([
                 'demand_id' => $this->getRecord()->id,
                 'user_id' => auth()->id(),
                 'comment' => $this->newTreatment,
             ]);
-            
+
             $this->form->fill(['new_treatment' => null] + $this->form->getState());
         }
 
         if ($this->isSubmittingDraft) {
             $record = $this->getRecord();
-            $record->autoAssign();
-            $record->refresh();
+            $advanced = $this->advanceSubmittedDemand($record);
 
-            try {
-                if ($record->assignee && $record->assignee->id !== auth()->id()) {
-                    $record->assignee->notify(new \App\Notifications\DemandActivityNotification($record, 'Uma nova demanda foi enviada e atribuída a você.'));
-                }
-
-                if ($record->requester) {
-                    $record->requester->notify(new \App\Notifications\DemandActivityNotification($record, 'Sua demanda foi enviada para atendimento com sucesso.'));
-                }
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning("Falha ao enviar notificação de envio de demanda: {$e->getMessage()}");
+            if ($this->submissionFailed) {
+                return;
             }
+
+            $this->notifySubmission(
+                $record,
+                $advanced,
+                'Uma nova demanda foi enviada e atribuída a você.',
+                'Sua demanda foi enviada para atendimento com sucesso.',
+            );
         }
 
         // Se a pesquisa de satisfação foi respondida e a demanda está encerrada, avalia automaticamente
         $record = $this->getRecord()->fresh();
         if (
             $record->satisfaction_rating
-            && $record->status === \App\Enums\DemandStatusEnum::CLOSED
+            && $record->status === DemandStatusEnum::CLOSED
         ) {
             $record->updateQuietly([
-                'status' => \App\Enums\DemandStatusEnum::EVALUATED,
+                'status' => DemandStatusEnum::EVALUATED,
             ]);
 
-            \Filament\Notifications\Notification::make()
+            Notification::make()
                 ->title('Obrigado pela sua avaliação!')
                 ->body('A demanda foi marcada como Avaliada.')
                 ->success()
@@ -160,40 +169,71 @@ class EditDemand extends EditRecord
         }
     }
 
+    /** Envio recusado: fica só o aviso de erro, sem o "Salvo" padrão */
+    protected function getSavedNotification(): ?Notification
+    {
+        return $this->submissionFailed ? null : parent::getSavedNotification();
+    }
+
     public function submitDraft(): void
     {
+        // Método público do Livewire: pode ser chamado direto, sem o botão
+        abort_unless(
+            $this->record->status === DemandStatusEnum::DRAFT && $this->record->canBeSubmittedBy(auth()->user()),
+            403,
+            'Apenas quem salvou o rascunho pode enviá-lo.',
+        );
+
         $this->isSubmittingDraft = true;
-        $this->save();
+
+        // A propriedade sobrevive entre requisições: sem desligar, um envio recusado pela
+        // validação faria o "Salvar" seguinte enviar a demanda
+        try {
+            $this->save();
+        } finally {
+            $this->isSubmittingDraft = false;
+        }
     }
 
     protected function getFormActions(): array
     {
-        $actions = [];
+        $isDraft = $this->record->status === DemandStatusEnum::DRAFT;
 
-        // Se for um rascunho, adiciona o botão principal "Enviar para atendimento"
-        if ($this->record->status === \App\Enums\DemandStatusEnum::DRAFT) {
-            $actions[] = \Filament\Actions\Action::make('enviar_para_atendimento')
+        // No rascunho em "Nova", "Enviar para atendimento" já é a transição: sem "Enviar" repetido
+        $actions = $this->getWorkflowActions(
+            withTransitions: ! ($isDraft && $this->record->processStatus?->isNew())
+        );
+
+        // No rascunho, o botão principal "Enviar para atendimento" é só de quem o salvou
+        if ($isDraft && $this->record->canBeSubmittedBy(auth()->user())) {
+            $actions[] = Action::make('enviar_para_atendimento')
                 ->label('Enviar para atendimento')
                 ->color('primary')
                 ->action(function () {
                     $this->submitDraft();
-                    
-                    \Filament\Notifications\Notification::make()
+
+                    if ($this->submissionFailed) {
+                        return redirect($this->getResource()::getUrl('edit', ['record' => $this->record]));
+                    }
+
+                    Notification::make()
                         ->title('Demanda enviada para atendimento!')
                         ->success()
                         ->send();
-                        
-                    // Redireciona para atualizar a tela e botões
-                    return redirect($this->getResource()::getUrl('edit', ['record' => $this->record]));
+
+                    // Redireciona para atualizar a tela e botões; quem enviou pode já não poder editar
+                    $page = auth()->user()->can('update', $this->record) ? 'edit' : 'view';
+
+                    return redirect($this->getResource()::getUrl($page, ['record' => $this->record]));
                 });
         }
 
         // Botão padrão de salvar alterações
-        $actions[] = $this->getSaveFormAction()->label('Salvar Alterações');
+        $actions[] = $this->getSaveFormAction()->label('Salvar');
 
         $actions[] = $this->getCancelFormAction();
 
-        return $actions;
+        return [...$actions, ...$this->getReturnActions()];
     }
 
     private function saveFieldValues(string $demandId, string $entityId): void
@@ -202,8 +242,10 @@ class EditDemand extends EditRecord
             return;
         }
 
-        $entity = \App\Models\CustomEntity::find($entityId);
-        if (! $entity) return;
+        $entity = CustomEntity::find($entityId);
+        if (! $entity) {
+            return;
+        }
         $fields = $entity->fields()->get()->keyBy('key');
 
         $blockedFieldIds = $this->blockedFieldIds($entity);
@@ -226,12 +268,8 @@ class EditDemand extends EditRecord
             );
         }
 
-        // Remove valores de campos que não existem mais no processo
-        // (a lista completa preserva os valores de campos bloqueados)
-        $validFieldIds = $fields->pluck('id')->all();
-        DemandFieldValue::where('demand_id', $demandId)
-            ->whereNotIn('custom_field_id', $validFieldIds)
-            ->delete();
+        // Valores de campos que saíram do processo (desvinculados ou excluídos) são
+        // mantidos: a demanda guarda o que foi preenchido na época.
     }
 
     /**
@@ -239,22 +277,22 @@ class EditDemand extends EditRecord
      *
      * @return array<string>
      */
-    private function blockedFieldIds(\App\Models\CustomEntity $entity): array
+    private function blockedFieldIds(CustomEntity $entity): array
     {
         $status = $this->getRecord()->processStatus;
-        $user   = auth()->user();
+        $user = auth()->user();
 
         if (! $status || ! $user) {
             return [];
         }
 
-        $permissions = app(\App\Services\FieldPermissionResolver::class)->resolve($entity, $status, $user);
+        $permissions = app(FieldPermissionResolver::class)->resolve($entity, $status, $user);
 
         return array_keys(array_filter(
             $permissions,
-            fn (\App\Enums\FieldPermissionEnum $permission) => in_array($permission, [
-                \App\Enums\FieldPermissionEnum::READONLY,
-                \App\Enums\FieldPermissionEnum::HIDDEN,
+            fn (FieldPermissionEnum $permission) => in_array($permission, [
+                FieldPermissionEnum::READONLY,
+                FieldPermissionEnum::HIDDEN,
             ], true)
         ));
     }
@@ -262,7 +300,7 @@ class EditDemand extends EditRecord
     protected function getFooterWidgets(): array
     {
         return [
-            \App\Filament\Resources\DemandResource\Widgets\DemandEvaluationWidget::class,
+            DemandEvaluationWidget::class,
         ];
     }
 }

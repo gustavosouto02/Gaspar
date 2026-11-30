@@ -4,7 +4,6 @@ namespace App\Filament\Widgets;
 
 use App\Enums\DemandPriorityEnum;
 use App\Enums\DemandStatusEnum;
-use App\Enums\ProcessStatusColorEnum;
 use App\Filament\Resources\DemandResource;
 use App\Filament\Widgets\Concerns\HasKanbanView;
 use App\Models\Demand;
@@ -36,6 +35,11 @@ class MyDemandsWidget extends BaseWidget
                     ->orderBy('created_at', 'desc')
             )
             ->columns([
+                Tables\Columns\TextColumn::make('code')
+                    ->label('Número')
+                    ->searchable()
+                    ->sortable(),
+
                 Tables\Columns\TextColumn::make('title')
                     ->label('Título')
                     ->searchable(query: fn ($query, string $search) => $query->globalSearch($search))
@@ -56,9 +60,7 @@ class MyDemandsWidget extends BaseWidget
                 Tables\Columns\TextColumn::make('processStatus.name')
                     ->label('Situação')
                     ->badge()
-                    ->color(fn ($record) => $record->processStatus
-                        ? ProcessStatusColorEnum::tryFrom($record->processStatus->color)?->filamentColor() ?? 'gray'
-                        : 'gray')
+                    ->color(fn ($record) => $record->processStatus?->badgeColor() ?? 'gray')
                     ->placeholder('—'),
 
                 Tables\Columns\TextColumn::make('priority')
@@ -136,7 +138,7 @@ class MyDemandsWidget extends BaseWidget
             ->filters([
                 Tables\Filters\SelectFilter::make('entity_id')
                     ->label('Processo')
-                    ->options(fn () => \App\Models\CustomEntity::with('macroprocess')->get()->pluck('full_display_name', 'id')),
+                    ->options(fn () => \App\Models\CustomEntity::versionedFilterOptions()),
 
                 Tables\Filters\SelectFilter::make('priority')
                     ->label('Prioridade')

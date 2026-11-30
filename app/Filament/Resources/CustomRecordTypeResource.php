@@ -2,50 +2,64 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\UserRoleEnum;
+use App\Filament\Resources\Concerns\HasManagerField;
+use App\Filament\Resources\CustomEntityResource\RelationManagers\FieldsRelationManager;
 use App\Filament\Resources\CustomRecordTypeResource\Pages;
-use App\Filament\Resources\CustomRecordTypeResource\RelationManagers;
 use App\Models\CustomRecordType;
+use App\Models\Macroprocess;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 class CustomRecordTypeResource extends Resource
 {
+    use HasManagerField;
+
     protected static ?string $model = CustomRecordType::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-rectangle-stack';
+
     protected static ?string $navigationGroup = 'Administração';
+
     protected static ?string $navigationLabel = 'Criar Cadastros';
+
     protected static ?string $modelLabel = 'Cadastro';
+
     protected static ?string $pluralModelLabel = 'Cadastros';
+
     protected static ?int $navigationSort = 5;
 
     public static function canAccess(): bool
     {
-        return auth()->user()?->user_role === \App\Enums\UserRoleEnum::ADMIN;
+        return auth()->user()?->user_role === UserRoleEnum::ADMIN;
     }
 
     public static function form(Form $form): Form
     {
         return $form
             ->schema([
+                Forms\Components\Placeholder::make('code_placeholder')
+                    ->label('Número')
+                    ->content(fn ($record) => $record?->code ?? 'NOVO')
+                    ->columnSpanFull(),
                 Forms\Components\TextInput::make('name')
                     ->label('Nome (Ex: Produtos)')
                     ->required()
-                    ->maxLength(255)
-                    ->live(onBlur: true)
-                    ->afterStateUpdated(fn (Forms\Set $set, ?string $state) => $set('slug', \Illuminate\Support\Str::slug($state)))
-                    ->disabled(fn ($record) => $record?->is_system),
-                Forms\Components\TextInput::make('slug')
-                    ->label('Slug')
-                    ->required()
-                    ->maxLength(255)
+                    ->maxLength(fn (?CustomRecordType $record, ?string $state) => ($record && $record->name === $state) ? 255 : 15)
+                    ->helperText(fn (?CustomRecordType $record) => $record?->is_system
+                        ? 'Máximo de 15 caracteres. Altera o nome no menu e na listagem.'
+                        : 'Máximo de 15 caracteres.')
+                    ->validationAttribute('nome')
                     ->unique(ignoreRecord: true)
-                    ->disabled(fn ($record) => $record?->is_system),
+                    // O identificador interno (slug) é gerado do nome, que precisa ter algo aproveitável.
+                    ->regex('/[\pL\pN]/u')
+                    ->validationMessages(['regex' => 'O nome do cadastro deve conter letras ou números.']),
+                static::managersSelect()
+                    ->helperText('Vale para todos os registros deste cadastro. Pode haver mais de um gestor.'),
                 Forms\Components\Toggle::make('is_active')
                     ->label('Ativo')
                     ->default(true)
@@ -56,12 +70,23 @@ class CustomRecordTypeResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            // Macroprocessos não aparece aqui: é mantido pela própria tela e visto pela Cadeia de Valor.
+            // O registro continua no banco, de onde vêm o nome, os campos e o relatório dele.
+            ->modifyQueryUsing(fn (Builder $query) => $query->where(
+                fn (Builder $q) => $q->whereNull('model_class')->orWhere('model_class', '!=', Macroprocess::class)
+            ))
             ->columns([
+                Tables\Columns\TextColumn::make('code')
+                    ->label('Número')
+                    ->searchable()
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('name')
                     ->label('Nome')
-                    ->searchable(),
-                Tables\Columns\TextColumn::make('slug')
-                    ->searchable(),
+                    ->searchable(['name', 'slug']),
+                Tables\Columns\TextColumn::make('managers.name')
+                    ->label('Gestores')
+                    ->badge()
+                    ->placeholder('Sem gestor'),
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Ativo')
                     ->boolean(),
@@ -97,7 +122,7 @@ class CustomRecordTypeResource extends Resource
     public static function getRelations(): array
     {
         return [
-            \App\Filament\Resources\CustomEntityResource\RelationManagers\FieldsRelationManager::class,
+            FieldsRelationManager::class,
         ];
     }
 

@@ -129,6 +129,7 @@
             border-radius: 16px;
             padding: 2rem;
             box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
         }
 
         /* Seções do formulário */
@@ -170,17 +171,21 @@
         .form-grid {
             display: grid;
             gap: 0.875rem;
+            width: 100%;
         }
 
         .form-grid-row {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 0.875rem;
+            width: 100%;
         }
 
         .form-group {
             display: flex;
             flex-direction: column;
+            min-width: 0;
+            width: 100%;
         }
 
         .form-group label {
@@ -192,6 +197,10 @@
 
         .form-group input,
         .form-group select {
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
             background: var(--bg-input);
             border: 1px solid var(--border-color);
             border-radius: 8px;
@@ -201,6 +210,7 @@
             color: var(--text-primary);
             transition: border-color 0.2s, box-shadow 0.2s;
             outline: none;
+            -webkit-appearance: none;
         }
 
         .form-group select {
@@ -212,6 +222,9 @@
             background-position: right 0.75rem center;
             background-size: 18px;
             padding-right: 2.25rem;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            overflow: hidden;
         }
 
         .form-group select option {
@@ -474,7 +487,6 @@
                             <label for="db_database">Nome do Banco</label>
                             <input type="text" id="db_database" name="db_database"
                                 value="{{ old('db_database', 'gaspar') }}" placeholder="gaspar" required>
-                            <span class="input-hint">Será criado automaticamente se não existir</span>
                         </div>
                         <div class="form-grid-row">
                             <div class="form-group">
@@ -524,7 +536,7 @@
                             <div class="form-group">
                                 <label for="mail_encryption">Segurança / Criptografia</label>
                                 <select id="mail_encryption" name="mail_encryption">
-                                    <option value="ssl" {{ old('mail_encryption', 'ssl') === 'ssl' ? 'selected' : '' }}>SSL / SMTPS (Porta 465 - Recomendado)</option>
+                                    <option value="ssl" {{ old('mail_encryption', 'ssl') === 'ssl' ? 'selected' : '' }}>SSL / SMTPS (Porta 465)</option>
                                     <option value="tls" {{ old('mail_encryption', 'tls') === 'tls' ? 'selected' : '' }}>TLS / STARTTLS (Porta 587)</option>
                                     <option value="none" {{ old('mail_encryption') === 'none' ? 'selected' : '' }}>Nenhuma</option>
                                 </select>
@@ -540,11 +552,11 @@
 
                         <div class="form-grid-row">
                             <div class="form-group">
-                                <label for="mail_username">Conta / E-mail de Envio</label>
+                                <label for="mail_username">E-mail de Envio</label>
                                 <input type="text" id="mail_username" name="mail_username"
                                     value="{{ old('mail_username') }}"
                                     placeholder="no-reply@seudominio.com.br">
-                                <span class="input-hint">Conta autenticada no provedor</span>
+                                <span class="input-hint">Conta usada para autenticar e como remetente</span>
                             </div>
                             <div class="form-group">
                                 <label for="mail_password">Senha do E-mail</label>
@@ -553,14 +565,6 @@
                                     placeholder="••••••••">
                                 <span class="input-hint">Senha da conta de e-mail</span>
                             </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="mail_from_address">E-mail de Envio (Remetente)</label>
-                            <input type="text" id="mail_from_address" name="mail_from_address"
-                                value="{{ old('mail_from_address') }}"
-                                placeholder="no-reply@seudominio.com.br">
-                            <span class="input-hint">Opcional. Se vazio, usará a conta de envio acima.</span>
                         </div>
                     </div>
                 </div>
@@ -581,17 +585,6 @@
     </div>
 
     <script>
-        const mailUsernameInput = document.getElementById('mail_username');
-        const mailFromInput = document.getElementById('mail_from_address');
-
-        if (mailUsernameInput && mailFromInput) {
-            mailUsernameInput.addEventListener('input', function() {
-                if (!mailFromInput.value) {
-                    mailFromInput.placeholder = this.value || 'no-reply@seudominio.com.br';
-                }
-            });
-        }
-
         document.getElementById('installForm').addEventListener('submit', function () {
             const btn = document.getElementById('btnInstall');
             btn.classList.add('loading');
