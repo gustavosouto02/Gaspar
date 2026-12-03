@@ -88,13 +88,18 @@ class CustomFieldResource extends Resource
                         ->columnSpanFull(),
 
                     Forms\Components\Select::make('lookup_source')
-                        ->label('Origem do vínculo')
+                        ->label('Cadastro de origem do vínculo')
                         ->options(LookupResolver::sourceOptions())
                         ->required()
                         ->disabled(fn (?CustomField $record) => (bool) $record?->hasStoredValues())
                         ->dehydrated()
                         ->live()
-                        ->afterStateUpdated(fn (Forms\Set $set) => $set('lookup_record_type_id', null))
+                        ->afterStateUpdated(function (Forms\Get $get, Forms\Set $set, ?string $state) {
+                            $set('lookup_record_type_id', null);
+                            $set('lookup_field', null);
+                            // Sem dado escolhido, o campo herda o nome do cadastro
+                            static::suggestName($get, $set, LookupResolver::sourceOptions()[$state] ?? null);
+                        })
                         ->helperText(fn (?CustomField $record) => $record?->hasStoredValues()
                             ? 'Campo em uso: a origem não pode ser alterada. Crie um novo campo com a origem certa.'
                             : 'Cadastro de onde o usuário vai escolher o registro (seleção única).')
@@ -107,15 +112,62 @@ class CustomFieldResource extends Resource
                             ->orderBy('name')->pluck('name', 'id')->all())
                         ->searchable()
                         ->required()
+                        ->live()
+                        ->afterStateUpdated(function (Forms\Get $get, Forms\Set $set, ?string $state) {
+                            $set('lookup_field', null);
+                            static::suggestName($get, $set, $state ? \App\Models\CustomRecordType::whereKey($state)->value('name') : null);
+                        })
                         ->disabled(fn (?CustomField $record) => (bool) $record?->hasStoredValues())
                         ->dehydrated()
                         ->visible(fn (Forms\Get $get) => $get('field_type') === \App\Enums\FieldTypeEnum::COMBO->value
                             && $get('lookup_source') === LookupResolver::RECORD_TYPE),
 
+                    Forms\Components\Select::make('lookup_field')
+                        ->label('Campo do cadastro')
+                        ->placeholder('Registro inteiro (como hoje)')
+                        ->options(fn (Forms\Get $get) => LookupResolver::fieldOptions(
+                            $get('lookup_source'),
+                            $get('lookup_record_type_id'),
+                        ))
+                        ->live()
+                        // O campo herda o nome do dado escolhido (ex.: CPF); o admin ainda pode ajustar.
+                        ->afterStateUpdated(function (Forms\Get $get, Forms\Set $set, ?string $state) {
+                            $label = $state
+                                ? (LookupResolver::fieldOptions($get('lookup_source'), $get('lookup_record_type_id'))[$state] ?? null)
+                                : null;
+                            static::suggestName($get, $set, $label ?? (
+                                $get('lookup_source') === LookupResolver::RECORD_TYPE
+                                    ? \App\Models\CustomRecordType::whereKey($get('lookup_record_type_id'))->value('name')
+                                    : (LookupResolver::sourceOptions()[$get('lookup_source')] ?? null)
+                            ));
+                        })
+                        ->disabled(fn (?CustomField $record) => (bool) $record?->hasStoredValues())
+                        ->dehydrated()
+                        ->helperText('Escolha o dado do cadastro que o usuário verá, por exemplo o CPF. Em branco, mostra o registro como antes.')
+                        ->visible(fn (Forms\Get $get) => $get('field_type') === \App\Enums\FieldTypeEnum::COMBO->value
+                            && filled($get('lookup_source'))
+                            && ($get('lookup_source') !== LookupResolver::RECORD_TYPE || filled($get('lookup_record_type_id')))),
+
+                    Forms\Components\Hidden::make('lookup_auto_name')->dehydrated(false),
+
                     Forms\Components\Hidden::make('created_by')
                         ->default(fn () => auth()->id()),
                 ])->columns(2),
             ]);
+    }
+
+    /**
+     * Preenche o nome com a sugestão do vínculo, sem pisar num nome que o
+     * admin digitou: só troca se estiver vazio ou ainda for a sugestão anterior.
+     */
+    private static function suggestName(Forms\Get $get, Forms\Set $set, ?string $suggestion): void
+    {
+        $current = $get('name');
+
+        if (blank($current) || $current === $get('lookup_auto_name')) {
+            $set('name', $suggestion);
+            $set('lookup_auto_name', $suggestion);
+        }
     }
 
     /**
@@ -130,6 +182,7 @@ class CustomFieldResource extends Resource
             $data['options_json'] = array_filter([
                 'source' => $source,
                 'record_type_id' => $source === LookupResolver::RECORD_TYPE ? ($data['lookup_record_type_id'] ?? null) : null,
+                'field' => $data['lookup_field'] ?? null,
             ]);
             $data['default_value'] = null;
         } elseif (! in_array($data['field_type'] ?? null, [
@@ -140,7 +193,7 @@ class CustomFieldResource extends Resource
             $data['options_json'] = null;
         }
 
-        unset($data['lookup_source'], $data['lookup_record_type_id']);
+        unset($data['lookup_source'], $data['lookup_record_type_id'], $data['lookup_field'], $data['lookup_auto_name']);
 
         return $data;
     }
@@ -150,6 +203,7 @@ class CustomFieldResource extends Resource
         if (($data['field_type'] ?? null) === \App\Enums\FieldTypeEnum::COMBO->value) {
             $data['lookup_source'] = $data['options_json']['source'] ?? null;
             $data['lookup_record_type_id'] = $data['options_json']['record_type_id'] ?? null;
+            $data['lookup_field'] = $data['options_json']['field'] ?? null;
             $data['options_json'] = [];
         }
 
