@@ -37,6 +37,7 @@ class EditCustomField extends EditRecord
             if ($record->field_type === FieldTypeEnum::COMBO) {
                 $data['lookup_source'] = $record->options_json['source'] ?? null;
                 $data['lookup_record_type_id'] = $record->options_json['record_type_id'] ?? null;
+                $data['lookup_field'] = $record->options_json['field'] ?? null;
             }
         }
 

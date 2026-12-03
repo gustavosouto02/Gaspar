@@ -484,4 +484,111 @@ class LookupFieldTest extends TestCase
 
         $this->assertCount(1, $achados);
     }
+
+    private function cpfDoCliente(): CustomField
+    {
+        $cpf = CustomField::factory()->create(['name' => 'CPF', 'key' => 'cpf', 'field_type' => FieldTypeEnum::TEXT]);
+        CustomRecordType::where('is_system', true)->where('model_class', Client::class)->firstOrFail()
+            ->fields()->attach($cpf->id, ['field_order' => 0]);
+
+        return $cpf;
+    }
+
+    public function test_opcoes_de_dado_juntam_colunas_nativas_e_campos_customizados(): void
+    {
+        $this->cpfDoCliente();
+
+        $opcoes = LookupResolver::fieldOptions('client');
+
+        $this->assertSame('E-mail', $opcoes['native:email']);
+        $this->assertSame('CPF', $opcoes['custom:cpf']);
+        $this->assertSame([], LookupResolver::fieldOptions('process'));
+    }
+
+    public function test_vinculo_com_dado_escolhido_mostra_so_o_dado_e_busca_por_ele(): void
+    {
+        $this->cpfDoCliente();
+        $joao = Client::create(['name' => 'João', 'is_active' => true, 'custom_data' => ['cpf' => '111.222.333-44']]);
+        $semCpf = Client::create(['name' => 'Maria', 'is_active' => true]);
+        $config = ['source' => 'client', 'field' => 'custom:cpf'];
+        $resolver = new LookupResolver;
+
+        $this->assertSame('111.222.333-44', $resolver->label($config, $joao->id));
+        $this->assertSame($semCpf->code, $resolver->label($config, $semCpf->id));
+        $this->assertSame(['111.222.333-44 — João' => 'x'], [$resolver->search($config, '222.333')[$joao->id] => 'x']);
+        $this->assertArrayNotHasKey($semCpf->id, $resolver->search($config, '222.333'));
+        // Continua achando pelo nome
+        $this->assertArrayHasKey($joao->id, $resolver->search($config, 'João'));
+    }
+
+    public function test_vinculo_com_coluna_nativa(): void
+    {
+        $cliente = Client::create(['name' => 'João', 'email' => 'joao@x.com', 'is_active' => true]);
+        $resolver = new LookupResolver;
+        $config = ['source' => 'client', 'field' => 'native:email'];
+
+        $this->assertSame('joao@x.com', $resolver->label($config, $cliente->id));
+        $this->assertArrayHasKey($cliente->id, $resolver->search($config, 'joao@x'));
+        // Coluna fora da lista permitida é ignorada
+        $this->assertSame($cliente->code, $resolver->label(['source' => 'client', 'field' => 'native:password'], $cliente->id));
+    }
+
+    public function test_vinculo_com_dado_de_outro_cadastro(): void
+    {
+        [$tipo, $registro] = $this->cadastroEquipamentos();
+        $config = ['source' => 'record_type', 'record_type_id' => $tipo->id, 'field' => 'custom:nome'];
+        $resolver = new LookupResolver;
+
+        $this->assertSame('Impressora HP', $resolver->label($config, $registro->id));
+        $this->assertSame("Impressora HP — {$registro->code} - Impressora HP", $resolver->search($config, 'hp')[$registro->id]);
+    }
+
+    public function test_campo_antigo_sem_dado_continua_igual(): void
+    {
+        $cliente = Client::create(['name' => 'João', 'is_active' => true]);
+
+        $this->assertSame('João', (new LookupResolver)->label(['source' => 'client'], $cliente->id));
+    }
+
+    public function test_admin_escolhe_dado_e_o_nome_do_campo_e_herdado(): void
+    {
+        $this->actingAs($this->admin);
+        $this->cpfDoCliente();
+
+        Livewire::test(CreateCustomField::class)
+            ->fillForm(['field_type' => FieldTypeEnum::COMBO->value])
+            ->fillForm(['lookup_source' => 'client'])
+            ->assertFormSet(['name' => 'Clientes'])
+            ->fillForm(['lookup_field' => 'custom:cpf'])
+            ->assertFormSet(['name' => 'CPF'])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $campo = CustomField::where('field_type', FieldTypeEnum::COMBO)->orderByDesc('id')->firstOrFail();
+        $this->assertSame(['source' => 'client', 'field' => 'custom:cpf'], $campo->options_json);
+    }
+
+    public function test_editar_carrega_o_dado_escolhido(): void
+    {
+        $this->actingAs($this->admin);
+        $campo = $this->campo(['source' => 'client', 'field' => 'native:email']);
+
+        Livewire::test(EditCustomField::class, ['record' => $campo->id])
+            ->assertFormSet(['lookup_source' => 'client', 'lookup_field' => 'native:email'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(['source' => 'client', 'field' => 'native:email'], $campo->fresh()->options_json);
+    }
+
+    public function test_aba_de_campos_do_cadastro_abre_sem_travar_por_versionamento(): void
+    {
+        $this->actingAs($this->admin);
+        [$tipo] = $this->cadastroEquipamentos();
+
+        Livewire::test(\App\Filament\Resources\CustomEntityResource\RelationManagers\FieldsRelationManager::class, [
+            'ownerRecord' => $tipo,
+            'pageClass' => \App\Filament\Resources\CustomRecordTypeResource\Pages\EditCustomRecordType::class,
+        ])->assertSuccessful()->assertSee('Nome');
+    }
 }
