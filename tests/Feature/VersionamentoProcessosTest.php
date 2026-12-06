@@ -436,8 +436,7 @@ class VersionamentoProcessosTest extends TestCase
         // Sem demandas: salva normalmente
         Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1, 'pageClass' => EditCustomEntity::class])
             ->assertSet('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::REQUIRED->value)
-            ->set('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::OPTIONAL->value)
-            ->call('save');
+            ->set('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::OPTIONAL->value);
         $this->assertSame(
             FieldPermissionEnum::OPTIONAL,
             FieldPermission::where('entity_id', $this->v1->id)->where('custom_field_id', $this->campoA->id)->whereNull('process_role_id')->first()->permission
@@ -448,9 +447,9 @@ class VersionamentoProcessosTest extends TestCase
 
         Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1, 'pageClass' => EditCustomEntity::class])
             ->assertSee(ProcessVersioningService::LOCKED_STRUCTURE_MESSAGE)
-            ->assertDontSee('Salvar Permissões')
+            ->assertDontSee('salvas automaticamente')
             ->set('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::HIDDEN->value)
-            ->call('save');
+            ->assertSet('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::OPTIONAL->value);
         $this->assertSame(
             FieldPermissionEnum::OPTIONAL,
             FieldPermission::where('entity_id', $this->v1->id)->where('custom_field_id', $this->campoA->id)->whereNull('process_role_id')->first()->permission
@@ -1096,28 +1095,47 @@ class VersionamentoProcessosTest extends TestCase
                 ->assertTableActionHidden($acao);
         }
 
-        // Na grade de permissões, o que não foi salvo não continua na tela como se estivesse gravado
-        $celula = 'matrix.'.$this->campoA->id.'.'.ProcessStatus::findBySystemKey('new')->id;
+        // Na grade de permissões, a alteração é gravada na hora e o que fica na tela é o gravado
+        $new = ProcessStatus::findBySystemKey('new');
+        $celula = 'matrix.'.$this->campoA->id.'.'.$new->id;
 
         $abrir(FieldPermissionsRelationManager::class)
-            ->assertDontSee('Salvar Permissões')
+            ->assertDontSee('salvas automaticamente')
             ->dispatch($evento, editing: true)
-            ->assertSee('Salvar Permissões')
+            ->assertSee('salvas automaticamente')
             ->set($celula, FieldPermissionEnum::HIDDEN->value)
             ->dispatch($evento, editing: false)
-            ->assertSet($celula, FieldPermissionEnum::REQUIRED->value)
-            ->assertNotified('Alterações de permissões descartadas')
-            ->assertDontSee('Salvar Permissões');
+            ->assertSet($celula, FieldPermissionEnum::HIDDEN->value)
+            ->assertDontSee('salvas automaticamente');
+
+        $this->assertSame(FieldPermissionEnum::HIDDEN, FieldPermission::where('entity_id', $this->v1->id)
+            ->where('custom_field_id', $this->campoA->id)->where('process_status_id', $new->id)
+            ->whereNull('process_role_id')->first()->permission);
     }
 
-    public function test_concluir_edicao_sem_alterar_a_grade_nao_avisa_de_descarte(): void
+    public function test_grade_de_permissoes_grava_por_papel_e_recusa_valor_ou_celula_invalidos(): void
     {
         $this->actingAs($this->admin);
+        $new = ProcessStatus::findBySystemKey('new');
+        $celula = 'matrix.'.$this->campoA->id.'.'.$new->id;
+        $papel = $this->papel;
+        $linha = fn (?string $role) => FieldPermission::where('entity_id', $this->v1->id)
+            ->where('custom_field_id', $this->campoA->id)->where('process_status_id', $new->id)
+            ->where('process_role_id', $role)->first();
 
-        Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1, 'pageClass' => ViewCustomEntity::class])
-            ->dispatch(ViewCustomEntity::SYSTEMATIZATION_MODE_EVENT, editing: true)
-            ->dispatch(ViewCustomEntity::SYSTEMATIZATION_MODE_EVENT, editing: false)
-            ->assertNotNotified();
+        $grade = Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1, 'pageClass' => EditCustomEntity::class])
+            ->set('roleId', $papel->id)
+            ->set($celula, FieldPermissionEnum::OPTIONAL->value);
+
+        $this->assertSame(FieldPermissionEnum::OPTIONAL, $linha($papel->id)->permission);
+        $this->assertSame(FieldPermissionEnum::REQUIRED, $linha(null)->permission, 'A regra genérica não muda');
+
+        // Valor fora do enum e célula de campo/situação alheios não gravam e voltam ao gravado
+        $grade->set($celula, 'qualquer-coisa')->assertSet($celula, FieldPermissionEnum::OPTIONAL->value);
+        $total = FieldPermission::count();
+        $grade->set('matrix.'.\Illuminate\Support\Str::uuid().'.'.$new->id, FieldPermissionEnum::HIDDEN->value);
+        $this->assertSame($total, FieldPermission::count(), 'Célula de campo alheio não grava');
+        $this->assertSame(FieldPermissionEnum::OPTIONAL, $linha($papel->id)->permission);
     }
 
     public function test_botao_de_editar_dados_do_processo_tem_rotulo_proprio(): void
@@ -1165,9 +1183,8 @@ class VersionamentoProcessosTest extends TestCase
         $this->actingAs($this->gestor);
         $grade->dispatch($evento, editing: true)
             ->assertSet('pageClass', ViewCustomEntity::class)
-            ->assertDontSee('Salvar Permissões')
+            ->assertDontSee('salvas automaticamente')
             ->set($celula, FieldPermissionEnum::HIDDEN->value)
-            ->call('save')
             ->assertForbidden();
         $this->assertSame(FieldPermissionEnum::REQUIRED, $permissao());
 
@@ -1189,9 +1206,8 @@ class VersionamentoProcessosTest extends TestCase
 
         $abrir(FieldPermissionsRelationManager::class)
             ->dispatch($evento, editing: true)
-            ->assertDontSee('Salvar Permissões')
-            ->set($celula, FieldPermissionEnum::HIDDEN->value)
-            ->call('save');
+            ->assertDontSee('salvas automaticamente')
+            ->set($celula, FieldPermissionEnum::HIDDEN->value);
         $this->assertSame(FieldPermissionEnum::REQUIRED, $permissao());
     }
 

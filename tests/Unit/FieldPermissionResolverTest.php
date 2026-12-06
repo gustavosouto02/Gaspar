@@ -164,14 +164,15 @@ class FieldPermissionResolverTest extends TestCase
             ->assertSuccessful()
             ->assertDontSeeHtml('<option value="">Padrão</option>')
             ->assertSet("matrix.{$this->field->id}.{$this->status->id}", FieldPermissionEnum::READONLY->value)
-            ->call('save');
+            // Cada alteração da célula já é gravada, sem botão de salvar
+            ->set("matrix.{$this->field->id}.{$this->status->id}", FieldPermissionEnum::REQUIRED->value);
 
         $this->assertDatabaseHas('field_permissions', [
             'entity_id' => $this->entity->id,
             'custom_field_id' => $this->field->id,
             'process_status_id' => $this->status->id,
             'process_role_id' => null,
-            'permission' => FieldPermissionEnum::READONLY->value,
+            'permission' => FieldPermissionEnum::REQUIRED->value,
         ]);
     }
 
@@ -190,8 +191,8 @@ class FieldPermissionResolverTest extends TestCase
 
         Livewire::test($tab, ['ownerRecord' => $this->entity, 'pageClass' => $view])
             ->assertSeeHtml('disabled')
-            ->assertDontSee('Salvar Permissões')
-            ->call('save')
+            ->assertDontSee('salvas automaticamente')
+            ->set("matrix.{$this->field->id}.{$this->status->id}", FieldPermissionEnum::HIDDEN->value)
             ->assertForbidden();
 
         $this->assertDatabaseMissing('field_permissions', ['entity_id' => $this->entity->id]);

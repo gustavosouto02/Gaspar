@@ -13,7 +13,6 @@ use App\Services\ProcessVersioningService;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Aba "Permissões de Campos" da sistematização do processo. É uma grade (campo x situação),
@@ -94,20 +93,9 @@ class FieldPermissionsRelationManager extends RelationManager
         $this->loadMatrix();
     }
 
-    /**
-     * Alterações não salvas não podem ficar na grade como se estivessem gravadas. Quem encerra
-     * a edição sem clicar em "Salvar Permissões" é avisado do que foi descartado.
-     */
+    /** Cada alteração já está gravada: a grade só volta a refletir o banco ao trocar de modo */
     protected function afterSystematizationModeChange(): void
     {
-        if ($this->matrix !== $this->storedMatrix()) {
-            Notification::make()
-                ->title('Alterações de permissões descartadas')
-                ->body('A grade tinha alterações não salvas. Use "Salvar Permissões" antes de concluir a edição.')
-                ->warning()
-                ->send();
-        }
-
         $this->loadMatrix();
     }
 
@@ -170,14 +158,18 @@ class FieldPermissionsRelationManager extends RelationManager
     }
 
     /**
-     * Salva a grade do papel selecionado em lote
+     * Grava a célula assim que ela muda, para o papel selecionado. $key é "campo.situação".
+     * A grade chega do navegador: quem pode gravar, a trava da versão e o pertencimento do
+     * campo, da situação e do valor são conferidos aqui, e uma célula recusada volta ao gravado.
      */
-    public function save(): void
+    public function updatedMatrix(mixed $value, string $key): void
     {
         abort_unless(static::isAdmin() && $this->isOnEditPage(), 403);
 
         // Garantia no servidor: com a estrutura travada nada é gravado
         if ($this->isLocked) {
+            $this->loadMatrix();
+
             Notification::make()
                 ->title('Permissões travadas')
                 ->body($this->lockedMessage)
@@ -187,27 +179,31 @@ class FieldPermissionsRelationManager extends RelationManager
             return;
         }
 
-        DB::transaction(function () {
-            foreach ($this->matrix as $fieldId => $byStatus) {
-                foreach ($byStatus as $statusId => $permission) {
-                    $keys = [
-                        'entity_id' => $this->getOwnerRecord()->id,
-                        'custom_field_id' => $fieldId,
-                        'process_status_id' => $statusId,
-                        'process_role_id' => $this->roleId,
-                    ];
+        [$fieldId, $statusId] = array_pad(explode('.', $key, 2), 2, null);
+        $permission = is_string($value) ? FieldPermissionEnum::tryFrom($value) : null;
 
-                    FieldPermission::updateOrCreate(
-                        $keys,
-                        ['permission' => $permission ?: FieldPermissionEnum::READONLY->value]
-                    );
-                }
-            }
-        });
+        if (! $permission
+            || ! $this->fields->contains('id', $fieldId)
+            || ! $this->statuses->contains('id', $statusId)) {
+            $this->loadMatrix();
+
+            return;
+        }
+
+        FieldPermission::updateOrCreate(
+            [
+                'entity_id' => $this->getOwnerRecord()->id,
+                'custom_field_id' => $fieldId,
+                'process_status_id' => $statusId,
+                'process_role_id' => $this->roleId,
+            ],
+            ['permission' => $permission->value]
+        );
 
         Notification::make()
-            ->title('Permissões de campos salvas com sucesso!')
+            ->title('Permissão salva')
             ->success()
+            ->duration(2000)
             ->send();
     }
 }
