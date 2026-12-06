@@ -2,11 +2,12 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\ProjectStatusEnum;
 use App\Enums\SatisfactionRatingEnum;
 use App\Filament\Resources\Concerns\CustomFieldsRelationManager;
+use App\Filament\Resources\Concerns\HasManagerField;
 use App\Filament\Resources\Concerns\HasRecordTypeLabel;
 use App\Filament\Resources\ProjectResource\Pages;
-use App\Models\ProcessStatus;
 use App\Models\Project;
 use App\Models\User;
 use Filament\Forms;
@@ -17,7 +18,7 @@ use Filament\Tables\Table;
 
 class ProjectResource extends Resource
 {
-    use HasRecordTypeLabel;
+    use HasManagerField, HasRecordTypeLabel;
 
     protected static ?string $model = Project::class;
 
@@ -49,13 +50,12 @@ class ProjectResource extends Resource
                                             ->label('Data de criação:')
                                             ->content(fn ($record) => $record ? $record->created_at->format('d/m/Y') : '-'),
 
-                                        Forms\Components\Select::make('process_status_id')
+                                        Forms\Components\Select::make('status')
                                             ->label('Situação:')
-                                            ->options(fn () => ProcessStatus::orderBy('name')->pluck('name', 'id'))
-                                            ->searchable()
-                                            ->preload()
-                                            ->required()
-                                            ->placeholder('Selecione a situação...'),
+                                            ->options(ProjectStatusEnum::options())
+                                            ->default(ProjectStatusEnum::INITIATION->value)
+                                            ->native(false)
+                                            ->required(),
 
                                         Forms\Components\Select::make('client_id')
                                             ->label('Cliente:')
@@ -112,11 +112,7 @@ class ProjectResource extends Resource
                             ->options(User::pluck('name', 'name'))
                             ->searchable()
                             ->required(),
-                        Forms\Components\Select::make('manager_name')
-                            ->label('Gerente')
-                            ->options(User::pluck('name', 'name'))
-                            ->searchable()
-                            ->required(),
+                        static::managersSelect(required: true),
                         Forms\Components\Select::make('sponsor_name')
                             ->label('Sponsor')
                             ->options(User::pluck('name', 'name'))
@@ -219,12 +215,18 @@ class ProjectResource extends Resource
                             ->orWhere('description', 'like', "%{$search}%")
                             ->orWhere('custom_data', 'like', "%{$search}%")
                     )),
+                Tables\Columns\TextColumn::make('managers.name')
+                    ->label('Gestores')
+                    ->badge()
+                    ->placeholder('Sem gestor'),
                 Tables\Columns\TextColumn::make('client.name')
                     ->label('Cliente')
                     ->sortable(),
-                Tables\Columns\TextColumn::make('processStatus.name')
+                Tables\Columns\TextColumn::make('status')
                     ->label('Situação')
-                    ->searchable()
+                    ->badge()
+                    ->formatStateUsing(fn ($state) => $state instanceof ProjectStatusEnum ? $state->label() : $state)
+                    ->color(fn ($state) => $state instanceof ProjectStatusEnum ? $state->filamentColor() : 'gray')
                     ->sortable(),
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Ativo')
@@ -235,7 +237,9 @@ class ProjectResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                //
+                Tables\Filters\SelectFilter::make('status')
+                    ->label('Situação')
+                    ->options(ProjectStatusEnum::options()),
             ])
             ->actions([
                 Tables\Actions\ViewAction::make(),

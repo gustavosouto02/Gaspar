@@ -105,7 +105,7 @@ class CadastroReportSource
                 'description' => $text('Descrição'),
                 'start_date_forecast' => $date('Início previsto'), 'end_date_forecast' => $date('Fim previsto'),
                 'end_date' => $date('Fim real'),
-                'contact_name' => $text('Contato'), 'manager_name' => $text('Gerente'),
+                'contact_name' => $text('Contato'),
                 'sponsor_name' => $text('Patrocinador'), 'scrum_master_name' => $text('Scrum Master'),
                 'product_owner_name' => $text('Product Owner'), 'is_active' => $bool('Ativo'),
             ],

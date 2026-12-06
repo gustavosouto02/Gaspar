@@ -152,7 +152,6 @@ class AquiProcessSeeder extends Seeder
                 'description' => 'Projeto de apoio a compras, cotações e contratações do INCT.',
                 'client_id' => $clienteInct->id,
                 'contact_name' => $admin->name,
-                'manager_name' => $admin->name,
                 'sponsor_name' => $admin->name,
                 'scrum_master_name' => $admin->name,
                 'product_owner_name' => $admin->name,
@@ -163,6 +162,7 @@ class AquiProcessSeeder extends Seeder
                 'spent' => 15000.00,
             ]
         );
+        $projeto->managers()->syncWithoutDetaching([$gestor->id]);
 
         // -------------------------------------------------------------
         // 3. MACROPROCESSO E PROCESSO

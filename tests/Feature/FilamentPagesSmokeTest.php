@@ -331,6 +331,7 @@ class FilamentPagesSmokeTest extends TestCase
     public function test_edicao_de_projeto_renderiza(): void
     {
         $project = Project::create(['name' => 'Projeto Smoke']);
+        $project->managers()->attach(auth()->user());
 
         Livewire::test(EditProject::class, ['record' => $project->getKey()])
             ->assertSuccessful();
