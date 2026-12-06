@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CustomEntityResource\RelationManagers;
 
 use App\Enums\UserRoleEnum;
 use App\Filament\Resources\Concerns\LocksProcessStructure;
+use App\Filament\Resources\Concerns\SwitchesSystematizationMode;
 use App\Models\CustomEntity;
 use Filament\Forms\Form;
 use Filament\Resources\Pages\ViewRecord;
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 class FieldsRelationManager extends RelationManager
 {
     use LocksProcessStructure;
+    use SwitchesSystematizationMode;
 
     protected static string $relationship = 'fields';
 

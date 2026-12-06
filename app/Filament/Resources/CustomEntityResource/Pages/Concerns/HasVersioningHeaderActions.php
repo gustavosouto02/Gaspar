@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CustomEntityResource\Pages\Concerns;
 use App\Enums\UserRoleEnum;
 use App\Exceptions\ProcessVersioningException;
 use App\Filament\Resources\CustomEntityResource;
+use App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity;
 use App\Models\CustomEntity;
 use App\Services\ProcessVersioningService;
 use Filament\Actions;
@@ -50,7 +51,7 @@ trait HasVersioningHeaderActions
                     ->success()
                     ->send();
 
-                $this->redirect(CustomEntityResource::getUrl('edit', ['record' => $newVersion]));
+                $this->redirect(ViewCustomEntity::editSystematizationUrl($newVersion));
             });
     }
 
@@ -70,7 +71,7 @@ trait HasVersioningHeaderActions
             ->visible(fn () => auth()->user()?->user_role === UserRoleEnum::ADMIN
                 && $this->record->is_current
                 && $this->draftRecord() !== null)
-            ->url(fn () => CustomEntityResource::getUrl('edit', ['record' => $this->draftRecord()]));
+            ->url(fn () => ViewCustomEntity::editSystematizationUrl($this->draftRecord()));
     }
 
     /** "Publicar": só no rascunho; ele assume o lugar da versão vigente */

@@ -485,7 +485,7 @@ class VersionamentoProcessosTest extends TestCase
         $this->assertTrue($v2->is_draft, 'A nova versão nasce como rascunho');
         $this->assertFalse($v2->is_current);
         $this->assertTrue($this->v1->fresh()->is_current, 'A vigente segue valendo até publicar');
-        $component->assertRedirect(CustomEntityResource::getUrl('edit', ['record' => $v2]));
+        $component->assertRedirect(ViewCustomEntity::editSystematizationUrl($v2));
 
         // Com rascunho aberto, a v1 oferece ir até ele em vez de criar outro
         Livewire::test(EditCustomEntity::class, ['record' => $this->v1->id])
@@ -1000,8 +1000,194 @@ class VersionamentoProcessosTest extends TestCase
         // v1 e v2 têm o mesmo membro com o papel; só a vigente aparece, com link para ela
         Livewire::test(ViewProcessRole::class, ['record' => $this->papel->id])
             ->assertSuccessful()
-            ->assertSeeHtml(CustomEntityResource::getUrl('edit', ['record' => $v2]))
-            ->assertDontSeeHtml(CustomEntityResource::getUrl('edit', ['record' => $this->v1]));
+            ->assertSeeHtml(CustomEntityResource::getUrl('view', ['record' => $v2]))
+            ->assertDontSeeHtml(CustomEntityResource::getUrl('view', ['record' => $this->v1]));
+    }
+
+    public function test_sistematizacao_e_editada_na_propria_visualizacao(): void
+    {
+        $this->actingAs($this->admin);
+        $params = ['record' => $this->v1->id];
+        $evento = ViewCustomEntity::SYSTEMATIZATION_MODE_EVENT;
+
+        // Abre somente leitura; o botão alterna na própria página, sem recarregar
+        $pagina = Livewire::test(ViewCustomEntity::class, $params)
+            ->assertSet('editingSystematization', false)
+            ->assertSet('systematizationQuery', null)
+            ->assertSee('Editar sistematização')
+            ->assertDontSee('Concluir edição')
+            ->call('toggleSystematization')
+            ->assertNoRedirect()
+            ->assertDispatched($evento, editing: true)
+            ->assertSet('editingSystematization', true)
+            ->assertSet('systematizationQuery', 'editar')
+            ->assertSee('Concluir edição')
+            // Aba montada depois da troca já nasce no modo atual
+            ->set('activeRelationManager', '2')
+            ->assertSee('Vincular Situação');
+        $this->assertSame(EditCustomEntity::class, $pagina->instance()->systematizationPageClass());
+
+        $pagina->call('toggleSystematization')
+            ->assertDispatched($evento, editing: false)
+            ->assertSet('editingSystematization', false)
+            ->assertSet('systematizationQuery', null);
+        $this->assertSame(ViewCustomEntity::class, $pagina->instance()->systematizationPageClass());
+
+        // O parâmetro na URL abre direto na edição, com a aba já montada (sem lazy)
+        Livewire::withQueryParams(['sistematizacao' => 'editar'])
+            ->test(ViewCustomEntity::class, $params)
+            ->assertSet('editingSystematization', true)
+            ->assertSee('Concluir edição')
+            ->assertSee('Vincular Campo');
+
+        // Quem não é ADMIN não liga a edição, nem chamando a ação direto
+        $this->actingAs($this->gestor);
+        Livewire::test(ViewCustomEntity::class, $params)
+            ->assertDontSee('Editar sistematização')
+            ->call('toggleSystematization')
+            ->assertDispatched($evento, editing: false)
+            ->assertSet('editingSystematization', false);
+
+        // Com demandas não há botão, e nem o parâmetro na URL nem a ação liberam nada
+        $this->actingAs($this->admin);
+        $this->demanda($this->v1);
+
+        $travado = Livewire::withQueryParams(['sistematizacao' => 'editar'])
+            ->test(ViewCustomEntity::class, $params)
+            ->assertSet('editingSystematization', false)
+            ->assertSet('systematizationQuery', null)
+            ->assertDontSee('Editar sistematização')
+            ->assertDontSee('Concluir edição')
+            ->call('toggleSystematization')
+            ->assertSet('editingSystematization', false);
+        $this->assertSame(ViewCustomEntity::class, $travado->instance()->systematizationPageClass());
+    }
+
+    public function test_abas_montadas_acompanham_a_troca_de_modo(): void
+    {
+        $this->actingAs($this->admin);
+        $evento = ViewCustomEntity::SYSTEMATIZATION_MODE_EVENT;
+        $abrir = fn (string $manager) => Livewire::test($manager, ['ownerRecord' => $this->v1, 'pageClass' => ViewCustomEntity::class]);
+
+        foreach ([
+            [FieldsRelationManager::class, 'attach', 'Vincular Campo'],
+            [ProcessStatusesRelationManager::class, 'attach', 'Vincular Situação'],
+            [MembersRelationManager::class, 'create', 'Vincular Papel'],
+            [StatusTransitionsRelationManager::class, 'create', 'Adicionar Transição'],
+        ] as [$manager, $acao, $rotulo]) {
+            $abrir($manager)
+                ->assertTableActionHidden($acao)
+                ->assertDontSee($rotulo)
+                ->dispatch($evento, editing: true)
+                ->assertSet('pageClass', EditCustomEntity::class)
+                ->assertSee($rotulo)
+                ->assertTableActionVisible($acao)
+                // Reordenação e modal começados na edição não sobrevivem à conclusão
+                ->call('toggleTableReordering')
+                ->assertSet('isTableReordering', true)
+                ->call('mountTableAction', $acao)
+                ->assertSet('mountedTableActions', [$acao])
+                ->dispatch($evento, editing: false)
+                ->assertSet('isTableReordering', false)
+                ->assertSet('mountedTableActions', [])
+                ->assertDispatched('deselectAllTableRecords')
+                ->assertSet('pageClass', ViewCustomEntity::class)
+                ->assertDontSee($rotulo)
+                ->assertTableActionHidden($acao);
+        }
+
+        // Na grade de permissões, o que não foi salvo não continua na tela como se estivesse gravado
+        $celula = 'matrix.'.$this->campoA->id.'.'.ProcessStatus::findBySystemKey('new')->id;
+
+        $abrir(FieldPermissionsRelationManager::class)
+            ->assertDontSee('Salvar Permissões')
+            ->dispatch($evento, editing: true)
+            ->assertSee('Salvar Permissões')
+            ->set($celula, FieldPermissionEnum::HIDDEN->value)
+            ->dispatch($evento, editing: false)
+            ->assertSet($celula, FieldPermissionEnum::REQUIRED->value)
+            ->assertDontSee('Salvar Permissões');
+    }
+
+    public function test_evento_de_modo_nao_libera_edicao_para_quem_nao_e_admin_nem_com_demandas(): void
+    {
+        $evento = ViewCustomEntity::SYSTEMATIZATION_MODE_EVENT;
+        $abrir = fn (string $manager) => Livewire::test($manager, ['ownerRecord' => $this->v1->fresh(), 'pageClass' => ViewCustomEntity::class]);
+        $new = ProcessStatus::findBySystemKey('new');
+        $celula = 'matrix.'.$this->campoA->id.'.'.$new->id;
+        $permissao = fn () => FieldPermission::where('entity_id', $this->v1->id)
+            ->where('custom_field_id', $this->campoA->id)
+            ->where('process_status_id', $new->id)
+            ->whereNull('process_role_id')
+            ->first()->permission;
+
+        // A grade só monta para o ADMIN: o perfil muda depois de montada e o evento é forjado
+        $this->actingAs($this->admin);
+        $grade = $abrir(FieldPermissionsRelationManager::class);
+
+        $this->actingAs($this->gestor);
+        $grade->dispatch($evento, editing: true)
+            ->assertSet('pageClass', ViewCustomEntity::class)
+            ->assertDontSee('Salvar Permissões')
+            ->set($celula, FieldPermissionEnum::HIDDEN->value)
+            ->call('save')
+            ->assertForbidden();
+        $this->assertSame(FieldPermissionEnum::REQUIRED, $permissao());
+
+        $abrir(FieldsRelationManager::class)
+            ->dispatch($evento, editing: true)
+            ->assertSet('pageClass', ViewCustomEntity::class)
+            ->assertTableActionHidden('attach')
+            ->assertTableActionHidden('detach', $this->campoA);
+
+        // Com demandas, nem o ADMIN: as abas continuam somente leitura, com o aviso
+        $this->actingAs($this->admin);
+        $this->demanda($this->v1);
+
+        $abrir(FieldsRelationManager::class)
+            ->dispatch($evento, editing: true)
+            ->assertTableActionHidden('attach')
+            ->assertTableActionHidden('detach', $this->campoA)
+            ->assertSee(ProcessVersioningService::LOCKED_STRUCTURE_MESSAGE);
+
+        $abrir(FieldPermissionsRelationManager::class)
+            ->dispatch($evento, editing: true)
+            ->assertDontSee('Salvar Permissões')
+            ->set($celula, FieldPermissionEnum::HIDDEN->value)
+            ->call('save');
+        $this->assertSame(FieldPermissionEnum::REQUIRED, $permissao());
+    }
+
+    public function test_salvar_o_formulario_do_processo_volta_para_a_visualizacao(): void
+    {
+        $this->actingAs($this->admin);
+        $gestor = User::factory()->create(['user_role' => UserRoleEnum::GESTOR, 'is_active' => true]);
+        $this->v1->update(['manager_id' => $gestor->id]);
+
+        Livewire::test(EditCustomEntity::class, ['record' => $this->v1->id])
+            ->fillForm(['name' => 'Nome salvo'])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertRedirect(CustomEntityResource::getUrl('view', ['record' => $this->v1]));
+
+        $this->assertSame('Nome salvo', $this->v1->fresh()->name);
+    }
+
+    public function test_formulario_do_processo_so_e_editavel_pela_tela_de_edicao(): void
+    {
+        $this->actingAs($this->admin);
+        $campos = ['name', 'macroprocess_id', 'manager_id', 'is_active', 'purpose', 'sla_hours', 'description'];
+
+        $visualizacao = Livewire::test(ViewCustomEntity::class, ['record' => $this->v1->id]);
+        $edicao = Livewire::test(EditCustomEntity::class, ['record' => $this->v1->id]);
+
+        foreach ($campos as $campo) {
+            $visualizacao->assertFormFieldIsDisabled($campo);
+            $edicao->assertFormFieldIsEnabled($campo);
+        }
+
+        // Liberar a sistematização não libera o formulário
+        $visualizacao->call('toggleSystematization')->assertFormFieldIsDisabled('name');
     }
 
     public function test_nova_versao_nasce_como_rascunho_e_a_vigente_continua_valendo(): void

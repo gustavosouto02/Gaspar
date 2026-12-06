@@ -1,5 +1,5 @@
 {{-- Cópia de vendor/filament/filament/resources/views/resources/pages/view-record.blade.php (Filament v3.3.50).
-     Alterações: título "Sistematização do processo:" acima dos relation managers e seção "Quadro de demandas" (Livewire, só ADMIN) ao final.
+     Alterações: título "Sistematização do processo:" com o botão de edição acima dos relation managers (carregados sem lazy) e seção "Quadro de demandas" (Livewire, só ADMIN) ao final.
      Ao atualizar o Filament, comparar com o original. --}}
 <x-filament-panels::page
     @class([
@@ -9,7 +9,7 @@
     ])
 >
     @php
-        $relationManagers = $this->getRelationManagers();
+        $relationManagers = $this->systematizationRelationManagers();
         $hasCombinedRelationManagerTabsWithContent = $this->hasCombinedRelationManagerTabsWithContent();
     @endphp
 
@@ -27,7 +27,21 @@
 
     @if (count($relationManagers))
         <div class="flex flex-col gap-y-4">
-            @include('filament.resources.custom-entity-resource.partials.systematization-heading')
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <h3 class="fi-section-header-heading text-base font-semibold leading-6 text-gray-950 dark:text-white">
+                    Sistematização do processo:
+                </h3>
+
+                @if ($this->canEditSystematization())
+                    <x-filament::button
+                        wire:click="toggleSystematization"
+                        :color="$this->editingSystematization ? 'gray' : 'primary'"
+                        :icon="$this->editingSystematization ? 'heroicon-o-check' : 'heroicon-o-pencil-square'"
+                    >
+                        {{ $this->editingSystematization ? 'Concluir edição' : 'Editar sistematização' }}
+                    </x-filament::button>
+                @endif
+            </div>
 
             <x-filament-panels::resources.relation-managers
                 :active-locale="isset($activeLocale) ? $activeLocale : null"
@@ -37,7 +51,7 @@
                 :content-tab-position="$this->getContentTabPosition()"
                 :managers="$relationManagers"
                 :owner-record="$record"
-                :page-class="static::class"
+                :page-class="$this->systematizationPageClass()"
             >
                 @if ($hasCombinedRelationManagerTabsWithContent)
                     <x-slot name="content">

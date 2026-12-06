@@ -148,8 +148,8 @@ class MacroprocessResource extends Resource
                                 Infolists\Components\TextEntry::make('name')
                                     ->label('')
                                     ->formatStateUsing(fn ($record) => $record->full_display_name)
-                                    // ADMIN vai para a edição; os demais, para a visualização somente leitura
-                                    ->url(fn ($record) => CustomEntityResource::getUrl(auth()->user()?->user_role === UserRoleEnum::ADMIN ? 'edit' : 'view', ['record' => $record]))
+                                    // Abre a visualização (somente leitura); o ADMIN edita pelos botões de lá
+                                    ->url(fn ($record) => CustomEntityResource::getUrl('view', ['record' => $record]))
                                     ->color('primary'),
                             ])
                             ->grid(1)

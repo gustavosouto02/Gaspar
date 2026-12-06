@@ -196,7 +196,7 @@ class FieldPermissionResolverTest extends TestCase
 
         $this->assertDatabaseMissing('field_permissions', ['entity_id' => $this->entity->id]);
 
-        Livewire::test($edit, ['record' => $this->entity->getRouteKey()])
+        Livewire::test($view, ['record' => $this->entity->getRouteKey()])
             ->assertSee('Permissões de Campos')
             ->assertActionDoesNotExist('field_permissions');
 

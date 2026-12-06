@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CustomEntityResource\RelationManagers;
 
 use App\Enums\FieldPermissionEnum;
 use App\Enums\UserRoleEnum;
+use App\Filament\Resources\Concerns\SwitchesSystematizationMode;
 use App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity;
 use App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity;
 use App\Models\FieldPermission;
@@ -20,6 +21,8 @@ use Illuminate\Support\Facades\DB;
  */
 class FieldPermissionsRelationManager extends RelationManager
 {
+    use SwitchesSystematizationMode;
+
     protected static string $relationship = 'fieldPermissions';
 
     protected static ?string $title = 'Permissões de Campos';
@@ -59,7 +62,7 @@ class FieldPermissionsRelationManager extends RelationManager
         $this->loadMatrix();
     }
 
-    /** Só a edição grava, e apenas enquanto a estrutura da versão está liberada */
+    /** Só o contexto de edição grava, e apenas enquanto a estrutura da versão está liberada */
     public function isReadOnly(): bool
     {
         return ! $this->isOnEditPage() || $this->isLocked;
@@ -88,6 +91,12 @@ class FieldPermissionsRelationManager extends RelationManager
     {
         $this->roleId = $value === '' ? null : $value;
 
+        $this->loadMatrix();
+    }
+
+    /** Alterações não salvas não podem ficar na grade como se estivessem gravadas */
+    protected function afterSystematizationModeChange(): void
+    {
         $this->loadMatrix();
     }
 
