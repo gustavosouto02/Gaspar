@@ -17,11 +17,16 @@ class ProcessDemandsKanban extends Component
     #[Locked]
     public string $entityId;
 
-    public function mount(string $entityId): void
+    /** Tela cheia (nova aba): sem seção recolhível, colunas maiores e sem o botão de abrir */
+    #[Locked]
+    public bool $fullscreen = false;
+
+    public function mount(string $entityId, bool $fullscreen = false): void
     {
         abort_unless(auth()->user()?->user_role === UserRoleEnum::ADMIN, 403);
 
         $this->entityId = $entityId;
+        $this->fullscreen = $fullscreen;
     }
 
     public function render(ProcessKanbanBoard $board): View

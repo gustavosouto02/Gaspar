@@ -189,6 +189,25 @@ class ProcessKanbanTest extends TestCase
             ->assertDontSeeLivewire(ProcessDemandsKanban::class);
     }
 
+    public function test_pagina_em_tela_cheia_abre_para_admin_e_a_secao_linka_para_ela(): void
+    {
+        $this->actingAs($this->admin);
+        $url = CustomEntityResource::getUrl('kanban', ['record' => $this->processo]);
+
+        $this->get($url)->assertOk()->assertSeeLivewire(ProcessDemandsKanban::class);
+
+        $this->get(CustomEntityResource::getUrl('view', ['record' => $this->processo]))
+            ->assertSee($url, false)
+            ->assertSee('Abrir em nova aba');
+    }
+
+    public function test_pagina_em_tela_cheia_e_negada_a_quem_nao_e_admin(): void
+    {
+        $this->actingAs(User::factory()->create(['user_role' => UserRoleEnum::GESTOR, 'is_active' => true]));
+
+        $this->get(CustomEntityResource::getUrl('kanban', ['record' => $this->processo]))->assertForbidden();
+    }
+
     public function test_encerrar_pelo_fluxo_mantem_encerrada_e_nao_trava_a_exclusao_da_versao(): void
     {
         $demanda = $this->demanda($this->aprovando);

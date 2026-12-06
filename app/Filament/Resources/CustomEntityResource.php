@@ -254,6 +254,7 @@ class CustomEntityResource extends Resource
             // Antes de 'view': a rota '/{record}' capturaria este caminho
             'inactive-versions' => Pages\ListInactiveCustomEntityVersions::route('/versoes-inativas'),
             'view' => Pages\ViewCustomEntity::route('/{record}'),
+            'kanban' => Pages\ViewProcessKanban::route('/{record}/quadro'),
             'edit' => Pages\EditCustomEntity::route('/{record}/edit'),
         ];
     }
