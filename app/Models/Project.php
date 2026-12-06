@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ProjectStatusEnum;
 use App\Enums\SatisfactionRatingEnum;
 use App\Concerns\HasCustomFields;
 use App\Concerns\HasSequentialCode;
@@ -31,12 +32,11 @@ class Project extends Model
         'description',
         'is_active',
         'entity_id',
-        'process_status_id',
+        'status',
         'start_date_forecast',
         'end_date_forecast',
         'end_date',
         'contact_name',
-        'manager_name',
         'sponsor_name',
         'scrum_master_name',
         'product_owner_name',
@@ -49,6 +49,7 @@ class Project extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'status' => ProjectStatusEnum::class,
         'start_date_forecast' => 'date',
         'end_date_forecast' => 'date',
         'end_date' => 'date',
@@ -61,23 +62,36 @@ class Project extends Model
     protected static function booted()
     {
         static::updating(function ($project) {
-            // Check if status is being changed to something that sounds like 'Encerrado'
-            if ($project->isDirty('process_status_id') && $project->process_status_id) {
-                $status = ProcessStatus::find($project->process_status_id);
-                if ($status && in_array(strtolower($status->name), ['encerrada', 'encerrado', 'concluída', 'concluído', 'finalizado', 'quitada'])) {
-                    // Check if there are demands not closed
-                    $openDemandsCount = $project->demands()->whereHas('processStatus', function ($q) {
-                        $q->whereNotIn('name', ['Encerrada', 'Encerrado', 'Concluída', 'Concluído', 'Finalizado', 'Quitada']);
-                    })->count();
+            // Encerrar exige que todas as demandas do projeto estejam finalizadas.
+            if ($project->isDirty('status') && $project->status === ProjectStatusEnum::CLOSED) {
+                $openDemandsCount = $project->demands()->whereHas('processStatus', function ($q) {
+                    $q->whereNotIn('name', ['Encerrada', 'Encerrado', 'Concluída', 'Concluído', 'Finalizado', 'Quitada', 'Cancelada', 'Avaliada']);
+                })->count();
 
-                    if ($openDemandsCount > 0) {
-                        throw ValidationException::withMessages([
-                            'process_status_id' => 'Não é possível encerrar o projeto. Existem '.$openDemandsCount.' demandas abertas atreladas a ele.',
-                        ]);
-                    }
+                if ($openDemandsCount > 0) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Não é possível encerrar o projeto. Existem '.$openDemandsCount.' demandas abertas atreladas a ele.',
+                    ]);
                 }
             }
         });
+    }
+
+    /**
+     * Indica se o usuário é um dos gestores do projeto.
+     */
+    public function isManagedBy(?User $user): bool
+    {
+        return $user !== null && $this->managers()->whereKey($user->getKey())->exists();
+    }
+
+    /**
+     * Gestores do projeto (um ou mais): só eles podem editá-lo.
+     */
+    public function managers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'project_manager', 'project_id', 'user_id')
+            ->withTimestamps();
     }
 
     /**
@@ -101,11 +115,6 @@ class Project extends Model
     public function entity(): BelongsTo
     {
         return $this->belongsTo(CustomEntity::class, 'entity_id');
-    }
-
-    public function processStatus(): BelongsTo
-    {
-        return $this->belongsTo(ProcessStatus::class, 'process_status_id');
     }
 
     public function demands(): HasMany
