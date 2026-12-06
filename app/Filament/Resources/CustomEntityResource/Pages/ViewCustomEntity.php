@@ -91,13 +91,18 @@ class ViewCustomEntity extends ViewRecord
     }
 
     /**
-     * Abas sem lazy: o placeholder já escuta o evento da troca de modo, e o Livewire tentaria
-     * renderizar a aba antes de montá-la (erro 500 se o botão for clicado antes do carregamento)
+     * Para quem pode editar, as abas vêm sem lazy: o placeholder já escuta o evento da troca de
+     * modo, e o Livewire tentaria renderizar a aba antes de montá-la (erro 500 se o botão for
+     * clicado antes do carregamento). Quem não vê o botão mantém o carregamento lazy padrão.
      *
      * @return array<RelationManagerConfiguration>
      */
     public function systematizationRelationManagers(): array
     {
+        if (! $this->canEditSystematization()) {
+            return $this->getRelationManagers();
+        }
+
         return array_map(fn (string $manager) => $manager::make(['lazy' => false]), $this->getRelationManagers());
     }
 
@@ -139,7 +144,8 @@ class ViewCustomEntity extends ViewRecord
             $this->goToDraftAction(),
             $this->editStructureAction(),
             $this->inactiveVersionsAction(),
-            Actions\EditAction::make(),
+            // Só os dados do processo; a sistematização é editada pelo botão da própria página
+            Actions\EditAction::make()->label('Editar dados do processo'),
         ];
     }
 }

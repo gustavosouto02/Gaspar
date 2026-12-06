@@ -94,9 +94,20 @@ class FieldPermissionsRelationManager extends RelationManager
         $this->loadMatrix();
     }
 
-    /** Alterações não salvas não podem ficar na grade como se estivessem gravadas */
+    /**
+     * Alterações não salvas não podem ficar na grade como se estivessem gravadas. Quem encerra
+     * a edição sem clicar em "Salvar Permissões" é avisado do que foi descartado.
+     */
     protected function afterSystematizationModeChange(): void
     {
+        if ($this->matrix !== $this->storedMatrix()) {
+            Notification::make()
+                ->title('Alterações de permissões descartadas')
+                ->body('A grade tinha alterações não salvas. Use "Salvar Permissões" antes de concluir a edição.')
+                ->warning()
+                ->send();
+        }
+
         $this->loadMatrix();
     }
 
@@ -124,6 +135,16 @@ class FieldPermissionsRelationManager extends RelationManager
 
     protected function loadMatrix(): void
     {
+        $this->matrix = $this->storedMatrix();
+    }
+
+    /**
+     * A grade como está gravada, para o papel selecionado
+     *
+     * @return array<string, array<string, string>>
+     */
+    protected function storedMatrix(): array
+    {
         $rows = FieldPermission::where('entity_id', $this->getOwnerRecord()->id)
             ->when(
                 $this->roleId,
@@ -132,7 +153,7 @@ class FieldPermissionsRelationManager extends RelationManager
             )
             ->get();
 
-        $this->matrix = [];
+        $matrix = [];
 
         foreach ($this->fields as $field) {
             foreach ($this->statuses as $status) {
@@ -141,9 +162,11 @@ class FieldPermissionsRelationManager extends RelationManager
                         && $r->process_status_id === $status->id
                 );
 
-                $this->matrix[$field->id][$status->id] = $row?->permission?->value ?? FieldPermissionEnum::READONLY->value;
+                $matrix[$field->id][$status->id] = $row?->permission?->value ?? FieldPermissionEnum::READONLY->value;
             }
         }
+
+        return $matrix;
     }
 
     /**

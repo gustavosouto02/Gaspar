@@ -1106,7 +1106,44 @@ class VersionamentoProcessosTest extends TestCase
             ->set($celula, FieldPermissionEnum::HIDDEN->value)
             ->dispatch($evento, editing: false)
             ->assertSet($celula, FieldPermissionEnum::REQUIRED->value)
+            ->assertNotified('Alterações de permissões descartadas')
             ->assertDontSee('Salvar Permissões');
+    }
+
+    public function test_concluir_edicao_sem_alterar_a_grade_nao_avisa_de_descarte(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1, 'pageClass' => ViewCustomEntity::class])
+            ->dispatch(ViewCustomEntity::SYSTEMATIZATION_MODE_EVENT, editing: true)
+            ->dispatch(ViewCustomEntity::SYSTEMATIZATION_MODE_EVENT, editing: false)
+            ->assertNotNotified();
+    }
+
+    public function test_botao_de_editar_dados_do_processo_tem_rotulo_proprio(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(ViewCustomEntity::class, ['record' => $this->v1->id])
+            ->assertSee('Editar dados do processo')
+            ->assertSee('Editar sistematização');
+    }
+
+    public function test_abas_sem_lazy_so_para_quem_pode_editar_a_sistematizacao(): void
+    {
+        $lazy = fn ($pagina) => collect($pagina->instance()->systematizationRelationManagers())
+            ->map(fn ($m) => is_string($m) ? null : ($m->getProperties()['lazy'] ?? null));
+
+        $this->actingAs($this->admin);
+        $admin = Livewire::test(ViewCustomEntity::class, ['record' => $this->v1->id]);
+        $this->assertTrue($lazy($admin)->every(fn ($v) => $v === false));
+
+        // Versão com demandas: sem botão de edição, abas com o carregamento padrão
+        $this->v1->update(['is_current' => true]);
+        \App\Models\Demand::factory()->create(['entity_id' => $this->v1->id, 'requested_by' => $this->admin->id, 'created_by' => $this->admin->id]);
+        $travado = Livewire::test(ViewCustomEntity::class, ['record' => $this->v1->id]);
+        $this->assertFalse($travado->instance()->canEditSystematization());
+        $this->assertTrue($lazy($travado)->every(fn ($v) => $v !== false));
     }
 
     public function test_evento_de_modo_nao_libera_edicao_para_quem_nao_e_admin_nem_com_demandas(): void
