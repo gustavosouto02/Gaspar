@@ -87,11 +87,9 @@
                 </div>
 
                 @unless ($this->isReadOnly())
-                    <div>
-                        <x-filament::button wire:click="save" icon="heroicon-o-check">
-                            Salvar Permissões
-                        </x-filament::button>
-                    </div>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                        As alterações são salvas automaticamente.
+                    </p>
                 @endunless
             @endif
         </div>

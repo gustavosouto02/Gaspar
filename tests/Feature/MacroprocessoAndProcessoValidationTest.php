@@ -251,7 +251,7 @@ class MacroprocessoAndProcessoValidationTest extends TestCase
             ->assertHasTableActionErrors(['allowed_role_ids' => 'required']);
     }
 
-    public function test_telas_de_edicao_e_visualizacao_do_processo_exibem_titulo_sistematizacao(): void
+    public function test_sistematizacao_aparece_na_visualizacao_e_nao_no_formulario_de_edicao(): void
     {
         $this->actingAs($this->admin);
 
@@ -275,7 +275,9 @@ class MacroprocessoAndProcessoValidationTest extends TestCase
         ]);
 
         Livewire::test(EditCustomEntity::class, ['record' => $entity->id])
-            ->assertSeeInOrder(['Nome do Processo', 'Sistematização do processo:', 'Campos Customizados']);
+            ->assertSee('Nome do Processo')
+            ->assertDontSee('Sistematização do processo:')
+            ->assertDontSee('Campos Customizados');
 
         Livewire::test(ViewCustomEntity::class, ['record' => $entity->id])
             ->assertSeeInOrder(['Nome do Processo', 'Sistematização do processo:', 'Campos Customizados']);

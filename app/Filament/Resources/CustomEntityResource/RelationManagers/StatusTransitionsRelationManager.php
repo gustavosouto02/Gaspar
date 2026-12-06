@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CustomEntityResource\RelationManagers;
 use App\Enums\FieldTypeEnum;
 use App\Enums\RuleOperatorEnum;
 use App\Filament\Resources\Concerns\LocksProcessStructure;
+use App\Filament\Resources\Concerns\SwitchesSystematizationMode;
 use App\Models\CustomField;
 use App\Models\ProcessMember;
 use App\Models\ProcessRole;
@@ -22,6 +23,7 @@ use Illuminate\Validation\Rules\Unique;
 class StatusTransitionsRelationManager extends RelationManager
 {
     use LocksProcessStructure;
+    use SwitchesSystematizationMode;
 
     protected static string $relationship = 'statusTransitions';
 

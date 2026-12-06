@@ -407,7 +407,8 @@ class ProcessoSomenteLeituraTest extends TestCase
         $this->actingAs($this->admin);
 
         Livewire::test(ViewMacroprocess::class, ['record' => $this->macro->id])
-            ->assertSeeHtml('href="'.CustomEntityResource::getUrl('edit', ['record' => $this->processo]).'"');
+            ->assertSeeHtml('href="'.CustomEntityResource::getUrl('view', ['record' => $this->processo]).'"')
+            ->assertDontSeeHtml('href="'.CustomEntityResource::getUrl('edit', ['record' => $this->processo]).'"');
 
         $this->get(CustomEntityResource::getUrl('view', ['record' => $this->processo]))
             ->assertOk()
@@ -416,7 +417,7 @@ class ProcessoSomenteLeituraTest extends TestCase
 
         Livewire::test(ViewCustomEntity::class, ['record' => $this->processo->id])
             ->assertActionVisible('edit')
-            ->assertFormFieldIsEnabled('name');
+            ->assertFormFieldIsDisabled('name');
 
         $this->abrirRelationManager(MembersRelationManager::class)->assertTableColumnVisible('user.user_role');
 

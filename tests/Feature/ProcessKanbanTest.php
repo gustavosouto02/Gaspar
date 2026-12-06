@@ -176,15 +176,17 @@ class ProcessKanbanTest extends TestCase
         Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])->assertForbidden();
     }
 
-    public function test_secao_aparece_na_visualizacao_e_na_edicao_do_processo(): void
+    public function test_secao_aparece_so_na_visualizacao_do_processo(): void
     {
         $this->actingAs($this->admin);
 
-        foreach (['view', 'edit'] as $pagina) {
-            $this->get(CustomEntityResource::getUrl($pagina, ['record' => $this->processo]))
-                ->assertOk()
-                ->assertSeeLivewire(ProcessDemandsKanban::class);
-        }
+        $this->get(CustomEntityResource::getUrl('view', ['record' => $this->processo]))
+            ->assertOk()
+            ->assertSeeLivewire(ProcessDemandsKanban::class);
+
+        $this->get(CustomEntityResource::getUrl('edit', ['record' => $this->processo]))
+            ->assertOk()
+            ->assertDontSeeLivewire(ProcessDemandsKanban::class);
     }
 
     public function test_encerrar_pelo_fluxo_mantem_encerrada_e_nao_trava_a_exclusao_da_versao(): void

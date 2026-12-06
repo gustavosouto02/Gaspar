@@ -17,8 +17,6 @@ class EditCustomEntity extends EditRecord
 
     protected static string $resource = CustomEntityResource::class;
 
-    protected static string $view = 'filament.resources.custom-entity-resource.pages.edit-custom-entity';
-
     /**
      * Versão antiga é somente leitura: vai para a visualização em vez de abrir o formulário
      */
@@ -40,6 +38,18 @@ class EditCustomEntity extends EditRecord
         }
 
         parent::mount($record);
+    }
+
+    /** A edição é só do formulário: a sistematização é editada na visualização */
+    public function getRelationManagers(): array
+    {
+        return [];
+    }
+
+    /** "Salvar alterações" encerra a edição e volta para a visualização */
+    protected function getRedirectUrl(): string
+    {
+        return CustomEntityResource::getUrl('view', ['record' => $this->record]);
     }
 
     public function getTitle(): string|Htmlable

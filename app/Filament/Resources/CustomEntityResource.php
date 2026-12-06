@@ -47,7 +47,8 @@ class CustomEntityResource extends Resource
     {
         return $form
             // Versão antiga: nem os metadados são editáveis (só leitura).
-            // Quem não é ADMIN só visualiza: este disabled() substitui o da ViewRecord
+            // Quem não é ADMIN só visualiza. Este disabled() substitui o da ViewRecord, que o
+            // reaplica em ViewCustomEntity::form()
             ->disabled(fn (?CustomEntity $record) => auth()->user()?->user_role !== UserRoleEnum::ADMIN
                 || ($record !== null && ! $record->is_current && ! $record->is_draft))
             ->schema([
