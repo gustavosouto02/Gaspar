@@ -91,18 +91,15 @@ class ViewCustomEntity extends ViewRecord
     }
 
     /**
-     * Para quem pode editar, as abas vêm sem lazy: o placeholder já escuta o evento da troca de
-     * modo, e o Livewire tentaria renderizar a aba antes de montá-la (erro 500 se o botão for
-     * clicado antes do carregamento). Quem não vê o botão mantém o carregamento lazy padrão.
+     * Todas as abas já vêm montadas (sem lazy) e a troca é feita no navegador, sem requisição:
+     * é isso que evita o "flash" de remontar a tabela a cada clique. Também é por isso que o
+     * evento da troca de modo chega a todas, e que o Livewire não tenta renderizar uma aba
+     * ainda em placeholder (erro 500 se o botão fosse clicado antes do carregamento).
      *
      * @return array<RelationManagerConfiguration>
      */
     public function systematizationRelationManagers(): array
     {
-        if (! $this->canEditSystematization()) {
-            return $this->getRelationManagers();
-        }
-
         return array_map(fn (string $manager) => $manager::make(['lazy' => false]), $this->getRelationManagers());
     }
 
