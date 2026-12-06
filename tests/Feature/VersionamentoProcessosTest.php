@@ -1021,9 +1021,8 @@ class VersionamentoProcessosTest extends TestCase
             ->assertSet('editingSystematization', true)
             ->assertSet('systematizationQuery', 'editar')
             ->assertSee('Concluir edição')
-            // Aba montada depois da troca já nasce no modo atual
-            ->set('activeRelationManager', '2')
-            ->assertSee('Vincular Situação');
+            // Todas as abas já vêm montadas; o navegador leva o evento da troca de modo até cada uma
+            ->assertSee('Situações');
         $this->assertSame(EditCustomEntity::class, $pagina->instance()->systematizationPageClass());
 
         $pagina->call('toggleSystematization')
@@ -1147,7 +1146,7 @@ class VersionamentoProcessosTest extends TestCase
             ->assertSee('Editar sistematização');
     }
 
-    public function test_abas_sem_lazy_so_para_quem_pode_editar_a_sistematizacao(): void
+    public function test_abas_da_sistematizacao_vem_montadas_sem_lazy(): void
     {
         $lazy = fn ($pagina) => collect($pagina->instance()->systematizationRelationManagers())
             ->map(fn ($m) => is_string($m) ? null : ($m->getProperties()['lazy'] ?? null));
@@ -1156,12 +1155,12 @@ class VersionamentoProcessosTest extends TestCase
         $admin = Livewire::test(ViewCustomEntity::class, ['record' => $this->v1->id]);
         $this->assertTrue($lazy($admin)->every(fn ($v) => $v === false));
 
-        // Versão com demandas: sem botão de edição, abas com o carregamento padrão
+        // Versão com demandas: sem botão de edição, mas a troca de aba continua sem requisição
         $this->v1->update(['is_current' => true]);
         \App\Models\Demand::factory()->create(['entity_id' => $this->v1->id, 'requested_by' => $this->admin->id, 'created_by' => $this->admin->id]);
         $travado = Livewire::test(ViewCustomEntity::class, ['record' => $this->v1->id]);
         $this->assertFalse($travado->instance()->canEditSystematization());
-        $this->assertTrue($lazy($travado)->every(fn ($v) => $v !== false));
+        $this->assertTrue($lazy($travado)->every(fn ($v) => $v === false));
     }
 
     public function test_evento_de_modo_nao_libera_edicao_para_quem_nao_e_admin_nem_com_demandas(): void
