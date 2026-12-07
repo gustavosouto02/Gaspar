@@ -14,6 +14,11 @@ use Exception;
 class InstaladorController extends Controller
 {
     /**
+     * Chave de sessão gravada pelo assistente do Painel de Controle após as confirmações e a senha.
+     */
+    public const UNINSTALL_AUTHORIZATION_KEY = 'uninstall_authorization';
+
+    /**
      * Exibe o formulário de instalação.
      */
     public function instalar()
@@ -199,18 +204,6 @@ class InstaladorController extends Controller
     }
 
     /**
-     * Exibe a tela de confirmação de desinstalação.
-     */
-    public function desinstalar()
-    {
-        if (!$this->isInstalled()) {
-            return redirect()->route('instalar');
-        }
-
-        return view('desinstalar');
-    }
-
-    /**
      * Processa a desinstalação completa do sistema.
      *
      * 1. Apaga todas as tabelas do banco (db:wipe)
@@ -229,6 +222,17 @@ class InstaladorController extends Controller
 
         if (! auth()->check() || ! auth()->user()->isAdmin()) {
             abort(403, 'Apenas administradores autenticados podem executar a desinstalação.');
+        }
+
+        // Autorização de uso único: digitar a URL sem passar pelo assistente não desinstala nada
+        $authorization = $request->session()->pull(self::UNINSTALL_AUTHORIZATION_KEY);
+        $request->session()->save();
+
+        if (
+            ($authorization['user_id'] ?? null) !== auth()->id()
+            || ($authorization['expires_at'] ?? 0) < now()->getTimestamp()
+        ) {
+            abort(403, 'Use o botão "Desinstalar sistema" no Painel de Controle.');
         }
 
         // Captura os dados de conexão antes de alterar configs ou remover o .env

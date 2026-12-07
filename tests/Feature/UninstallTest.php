@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRoleEnum;
+use App\Filament\Pages\ControlPanel;
+use App\Http\Controllers\InstaladorController;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class UninstallTest extends TestCase
@@ -45,7 +48,7 @@ class UninstallTest extends TestCase
     protected function tearDown(): void
     {
         if (is_dir($this->tempRoot)) {
-            \App\Http\Controllers\InstaladorController::deleteDirectoryRecursively($this->tempRoot);
+            InstaladorController::deleteDirectoryRecursively($this->tempRoot);
         }
 
         parent::tearDown();
@@ -57,7 +60,9 @@ class UninstallTest extends TestCase
             'user_role' => UserRoleEnum::VIEWER,
         ]);
 
-        $response = $this->actingAs($user)->post('/desinstalar');
+        $response = $this->actingAs($user)
+            ->withSession($this->authorizationFor($user))
+            ->get('/desinstalar/executar');
 
         $response->assertStatus(403);
         $this->assertDirectoryExists($this->tempProjectDir);
@@ -73,7 +78,9 @@ class UninstallTest extends TestCase
         $this->assertTrue(Schema::hasTable('users'));
         $this->assertDirectoryExists($this->tempProjectDir);
 
-        $response = $this->actingAs($admin)->post('/desinstalar');
+        $response = $this->actingAs($admin)
+            ->withSession($this->authorizationFor($admin))
+            ->get('/desinstalar/executar');
 
         $response->assertStatus(200);
         $response->assertSee('Gaspar Desinstalado com Sucesso');
@@ -88,5 +95,70 @@ class UninstallTest extends TestCase
 
         // O gaspar.zip enviado ao servidor também é removido
         $this->assertFileDoesNotExist($this->tempRoot . '/gaspar.zip');
+    }
+
+    public function test_admin_typing_the_url_without_confirming_does_not_uninstall(): void
+    {
+        $admin = User::factory()->create(['user_role' => UserRoleEnum::ADMIN]);
+
+        $this->actingAs($admin)->get('/desinstalar/executar')->assertForbidden();
+        $this->actingAs($admin)
+            ->withSession($this->authorizationFor($admin, -1))
+            ->get('/desinstalar/executar')
+            ->assertForbidden();
+
+        $this->assertDirectoryExists($this->tempProjectDir);
+        $this->assertTrue(Schema::hasTable('users'));
+    }
+
+    public function test_wizard_with_the_right_password_authorizes_the_uninstall(): void
+    {
+        $admin = User::factory()->create(['user_role' => UserRoleEnum::ADMIN]);
+
+        Livewire::actingAs($admin)
+            ->test(ControlPanel::class)
+            ->callAction('uninstall', [
+                'confirm_understood' => true,
+                'password' => 'password',
+                'confirm_final' => true,
+            ])
+            ->assertHasNoActionErrors()
+            ->assertRedirect(route('desinstalar.executar'));
+
+        $this->assertSame($admin->id, session(InstaladorController::UNINSTALL_AUTHORIZATION_KEY)['user_id']);
+    }
+
+    public function test_wizard_rejects_wrong_password_and_missing_confirmations(): void
+    {
+        $admin = User::factory()->create(['user_role' => UserRoleEnum::ADMIN]);
+
+        Livewire::actingAs($admin)
+            ->test(ControlPanel::class)
+            ->callAction('uninstall', [
+                'confirm_understood' => false,
+                'password' => 'errada',
+                'confirm_final' => false,
+            ])
+            ->assertHasActionErrors(['confirm_understood', 'password', 'confirm_final'])
+            ->assertNoRedirect();
+
+        $this->assertNull(session(InstaladorController::UNINSTALL_AUTHORIZATION_KEY));
+    }
+
+    public function test_uninstall_button_is_visible_only_to_admin(): void
+    {
+        $admin = User::factory()->create(['user_role' => UserRoleEnum::ADMIN]);
+        Livewire::actingAs($admin)->test(ControlPanel::class)->assertActionVisible('uninstall');
+
+        $viewer = User::factory()->create(['user_role' => UserRoleEnum::VIEWER]);
+        Livewire::actingAs($viewer)->test(ControlPanel::class)->assertActionHidden('uninstall');
+    }
+
+    private function authorizationFor(User $user, int $seconds = 60): array
+    {
+        return [InstaladorController::UNINSTALL_AUTHORIZATION_KEY => [
+            'user_id' => $user->id,
+            'expires_at' => now()->addSeconds($seconds)->getTimestamp(),
+        ]];
     }
 }
