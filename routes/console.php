@@ -8,7 +8,7 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-// Cron é opcional (ver RunDailyDeadlineCheck); com ele os alertas saem mesmo sem acessos
+// 8h de Brasília (o app usa UTC)
 Schedule::command('app:check-demand-deadlines')
-    ->dailyAt(sprintf('%02d:00', config('gaspar.deadlines.hour')))
-    ->timezone(config('gaspar.deadlines.timezone'));
+    ->dailyAt('08:00')
+    ->timezone('America/Sao_Paulo');

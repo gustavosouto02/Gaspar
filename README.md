@@ -62,7 +62,7 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 
 ### 7. Instalador e Utilitários de Hospedagem
 - Rota guiada para instalação (`/instalar`) em hospedagens cPanel/HostGator; a desinstalação é feita pelo botão **Desinstalar sistema** no Painel de Controle (somente administrador, com três confirmações e senha).
-- **Alertas de prazo sem cron**: o primeiro acesso do dia, a partir das 8h de Brasília, envia os avisos. A rota `/trigger-deadlines` (administrador logado) força o reenvio.
+- **Alertas de prazo**: um cron diário às 8h de Brasília envia os avisos. A rota `/trigger-deadlines` (administrador logado) força o reenvio.
 - **Configuração de E-mail** no menu Administração, com envio de teste e a resposta do servidor em caso de erro.
 
 ---
@@ -140,8 +140,8 @@ No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretório
 
 > **✉️ Testando o envio:** em **Administração → Configuração de E-mail**, clique em *Enviar e-mail de teste*. Se o provedor recusar, a resposta dele aparece na tela.
 
-##### Alertas de prazo (cron opcional)
-Nada precisa ser configurado: os alertas saem no primeiro acesso do dia após as 8h. Para que saiam mesmo em dias sem acesso, crie no cPanel **um** cron diário (o horário é o do servidor):
+##### Alertas de prazo (cron diário)
+Crie no cPanel **um** cron diário para as **8h de Brasília**. O cPanel usa o horário do servidor: se ele estiver em UTC, use `0 11 * * *`.
 
 ```
 0 8 * * * php /caminho/do/gaspar/artisan app:check-demand-deadlines

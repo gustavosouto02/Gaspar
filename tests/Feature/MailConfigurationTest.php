@@ -4,15 +4,11 @@ namespace Tests\Feature;
 
 use App\Enums\UserRoleEnum;
 use App\Filament\Pages\MailConfiguration;
-use App\Http\Middleware\RunDailyDeadlineCheck;
 use App\Models\User;
 use App\Support\EnvFile;
 use App\Support\MailSettings;
 use Dotenv\Dotenv;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Artisan;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -67,25 +63,5 @@ class MailConfigurationTest extends TestCase
             ->fillForm(['host' => '127.0.0.1', 'port' => 1, 'security' => 'auto'])
             ->call('sendTest')
             ->assertNotified('O servidor recusou o envio');
-    }
-
-    public function test_alertas_rodam_uma_vez_por_dia_pelo_acesso_apos_o_horario(): void
-    {
-        config(['gaspar.deadlines.run_on_request' => true]);
-        $lock = storage_path('app/installed.txt');
-        $created = ! file_exists($lock) && file_put_contents($lock, 'test');
-
-        Artisan::shouldReceive('call')->once()->with('app:check-demand-deadlines');
-        $run = fn () => (new RunDailyDeadlineCheck)->terminate(new Request, new Response);
-
-        try {
-            $this->travelTo('2026-12-07 10:00:00'); // 07h em Brasília
-            $run();
-            $this->travelTo('2026-12-07 12:00:00');
-            $run();
-            $run();
-        } finally {
-            $created && unlink($lock);
-        }
     }
 }
