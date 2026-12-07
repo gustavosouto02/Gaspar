@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use App\Models\User;
 use App\Enums\UserRoleEnum;
+use App\Support\EnvFile;
+use App\Support\MailSettings;
 use PDO;
 use Exception;
 
@@ -55,7 +57,8 @@ class InstaladorController extends Controller
             'mail_port'         => 'nullable|integer|min:1|max:65535',
             'mail_username'     => 'nullable|string|max:255',
             'mail_password'     => 'nullable|string|max:255',
-            'mail_encryption'   => 'nullable|string|in:ssl,tls,none',
+            'mail_encryption'   => 'nullable|string|in:auto,ssl,tls',
+            'mail_from_address' => 'nullable|email|max:255',
             'mail_from_name'    => 'nullable|string|max:150',
         ]);
 
@@ -140,19 +143,15 @@ class InstaladorController extends Controller
         }
 
         // 7. Normaliza as configurações de e-mail / SMTP
-        $mailHost = $request->input('mail_host') ?: 'smtp.titan.email';
-        $mailPort = (string) ($request->input('mail_port') ?: '465');
-        $mailUsername = $request->input('mail_username') ?: '';
-        $mailPassword = $request->input('mail_password') ?: '';
-        $mailEncryption = $request->input('mail_encryption') ?: 'ssl';
-        $mailFromName = $request->input('mail_from_name') ?: 'Sistema Gaspar';
-        $mailFromAddress = $mailUsername ?: 'no-reply@gaspar.com.br';
-
-        $mailScheme = ($mailEncryption === 'ssl' || $mailPort === '465') ? 'smtps' : 'smtp';
-        if ($mailEncryption === 'none') {
-            $mailEncryption = '';
-            $mailScheme = 'smtp';
-        }
+        $mail = MailSettings::env([
+            'host'         => $request->input('mail_host'),
+            'port'         => $request->input('mail_port'),
+            'security'     => $request->input('mail_encryption'),
+            'username'     => $request->input('mail_username'),
+            'password'     => $request->input('mail_password'),
+            'from_address' => $request->input('mail_from_address'),
+            'from_name'    => $request->input('mail_from_name'),
+        ]);
 
         // 8. Registra a gravação do .env para DEPOIS de a resposta ser enviada ao navegador.
         // O callback app()->terminating() roda após o Laravel enviar a resposta HTTP completa.
@@ -169,19 +168,11 @@ class InstaladorController extends Controller
             'SESSION_DRIVER'    => 'database',
             'CACHE_STORE'       => 'database',
             'QUEUE_CONNECTION'  => 'sync',
-            'MAIL_MAILER'       => 'smtp',
-            'MAIL_SCHEME'       => $mailScheme,
-            'MAIL_HOST'         => $mailHost,
-            'MAIL_PORT'         => $mailPort,
-            'MAIL_USERNAME'     => $mailUsername,
-            'MAIL_PASSWORD'     => $mailPassword,
-            'MAIL_ENCRYPTION'   => $mailEncryption,
-            'MAIL_FROM_ADDRESS' => $mailFromAddress,
-            'MAIL_FROM_NAME'    => $mailFromName,
+            ...$mail,
         ];
 
         app()->terminating(function () use ($envData) {
-            $this->updateEnv($envData);
+            EnvFile::update($envData);
 
             try {
                 Artisan::call('config:clear');
@@ -195,11 +186,10 @@ class InstaladorController extends Controller
             'admin_name'        => 'Administrador Gaspar',
             'admin_email'       => 'admin@gaspar.com',
             'admin_password'    => 'admin',
-            'mail_host'         => $mailHost,
-            'mail_port'         => $mailPort,
-            'mail_encryption'   => $mailEncryption,
-            'mail_from_address' => $mailFromAddress,
-            'mail_from_name'    => $mailFromName,
+            'mail_host'         => $mail['MAIL_HOST'],
+            'mail_port'         => $mail['MAIL_PORT'],
+            'mail_from_address' => $mail['MAIL_FROM_ADDRESS'],
+            'mail_from_name'    => $mail['MAIL_FROM_NAME'],
         ]);
     }
 
@@ -491,52 +481,5 @@ HTML;
     protected function isInstalled(): bool
     {
         return file_exists($this->getInstalledFilePath());
-    }
-
-    /**
-     * Atualiza valores no arquivo .env
-     *
-     * Se a chave já existir, substitui o valor.
-     * Se não existir, adiciona ao final do arquivo.
-     */
-    protected function updateEnv(array $data): void
-    {
-        $path = base_path('.env');
-
-        if (!file_exists($path)) {
-            $examplePath = base_path('.env.example');
-            if (file_exists($examplePath)) {
-                copy($examplePath, $path);
-            } else {
-                return;
-            }
-        }
-
-        $content = file_get_contents($path);
-
-        foreach ($data as $key => $value) {
-            $value = (string) $value;
-            // Escapa valores que contêm espaços, cerquilhas, aspas ou cifrões
-            $escapedValue = $value;
-            if (str_contains($value, ' ') || str_contains($value, '#') || str_contains($value, '"') || str_contains($value, '$') || $value === '') {
-                $escapedValue = '"' . addcslashes($value, '"\\$') . '"';
-            }
-
-            $pattern = "/^{$key}=.*/m";
-            $commentedPattern = "/^#\s*{$key}=.*/m";
-
-            if (preg_match($pattern, $content)) {
-                // Substitui valor existente via callback para proteger caracteres como $
-                $content = preg_replace_callback($pattern, fn () => "{$key}={$escapedValue}", $content);
-            } elseif (preg_match($commentedPattern, $content)) {
-                // Descomenta e define o valor
-                $content = preg_replace_callback($commentedPattern, fn () => "{$key}={$escapedValue}", $content);
-            } else {
-                // Adiciona ao final
-                $content .= PHP_EOL . "{$key}={$escapedValue}";
-            }
-        }
-
-        file_put_contents($path, $content);
     }
 }

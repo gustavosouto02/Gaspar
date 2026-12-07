@@ -39,7 +39,7 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 - **Exportação Completa em PDF**: Emissão de relatório em PDF de alta qualidade contendo todas as informações da demanda: identificação, datas e SLA, solicitante, responsáveis, descrição, formulário dinâmico de campos customizados, histórico completo de tramitação ("por quem passou"), relatos de tratamento, subdemandas e avaliação. Pode ser aberto no navegador ou baixado diretamente na máquina.
 
 ### 4. Sistema de Notificações por E-mail
-- **Provedor SMTP Homologado**: Integração com **Titan Email / HostGator** (`smtp.titan.email`, porta 465 SSL / 587 TLS).
+- **Qualquer provedor SMTP**: cPanel/HostGator, Titan, Gmail e serviços transacionais, com autenticação por usuário e senha.
 - **Link Direto**: Todos os e-mails contêm botão de ação e **link direto** no corpo do e-mail para abrir e visualizar a demanda no sistema.
 - **Disparos em Tempo Real**:
   - Ao criar e enviar uma demanda para atendimento (notifica solicitante e responsável atribuído).
@@ -62,7 +62,8 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 
 ### 7. Instalador e Utilitários de Hospedagem
 - Rota guiada para instalação (`/instalar`) em hospedagens cPanel/HostGator; a desinstalação é feita pelo botão **Desinstalar sistema** no Painel de Controle (somente administrador, com três confirmações e senha).
-- Rota para gatilho de prazos via Web (`/trigger-deadlines`) para integração com Cron jobs web.
+- **Alertas de prazo sem cron**: o primeiro acesso do dia, a partir das 8h de Brasília, envia os avisos. A rota `/trigger-deadlines` (administrador logado) força o reenvio.
+- **Configuração de E-mail** no menu Administração, com envio de teste e a resposta do servidor em caso de erro.
 
 ---
 
@@ -121,14 +122,11 @@ No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretório
    - **Porta:** padrão `3306`
    - **Nome do Banco:** criado previamente no cPanel (ex: `usuario_gaspar`)
    - **Usuário e Senha do Banco**
-4. Configure o **Provedor de E-mail (SMTP)**:
-   - **Servidor SMTP:** ex: `smtp.titan.email`, `mail.seudominio.com.br` ou `smtp.gmail.com`
-   - **Porta SMTP:** `465` (SSL) ou `587` (TLS)
-   - **Criptografia:** `SSL` (SMTPS) ou `TLS`
-   - **Nome do Remetente:** ex: `Sistema Gaspar`
-   - **Conta / E-mail de Envio (Usuário):** conta criada no cPanel/Titan (ex: `no-reply@seudominio.com.br`)
-   - **Senha do E-mail:** senha da conta de e-mail
-   - **E-mail do Remetente:** opcional (usa a conta de envio automaticamente se vazio)
+4. Configure o **Provedor de E-mail (SMTP)** com os dados do seu provedor (qualquer um):
+   - **Servidor e porta:** normalmente `587` ou `465`; a segurança pode ficar em *Automática*
+   - **Usuário e senha SMTP**
+   - **E-mail do Remetente:** opcional; necessário quando o usuário não é um e-mail (ex: `apikey`)
+   - O servidor pode ficar em branco e ser preenchido depois em **Administração → Configuração de E-mail**
 5. Clique em **Instalar Gaspar**.
 > O assistente criará automaticamente o arquivo `.env` de produção com todas as configurações de banco e e-mail (sem necessidade de editar o `.env` manualmente), executará todas as migrações e criará a trava de segurança `installed.txt`.
 
@@ -136,17 +134,18 @@ No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretório
 
 | Provedor | Servidor SMTP | Porta | Criptografia | Observações |
 |---|---|---|---|---|
-| **HostGator / Titan Mail** *(Homologado)* | `smtp.titan.email` | `465` | `SSL` | Usar e-mail completo e senha do Titan |
+| **Titan Mail** | `smtp.titan.email` | `465` | `SSL` | Usar e-mail completo e senha do Titan |
 | **cPanel Padrão / Webmail** | `mail.seudominio.com.br` | `465` ou `587` | `SSL` ou `TLS` | Exige certificado SSL ativo no domínio |
 | **Gmail / Google Workspace** | `smtp.gmail.com` | `587` | `TLS` | Requer gerar **Senha de App** de 16 dígitos no Google |
 
-> **✉️ Testando o envio de e-mails em tempo real:**
-> Após logar como Administrador, acesse diretamente no navegador:
-> ```
-> https://seusite.com.br/test-email
-> ```
-> Ou teste para um destinatário específico: `https://seusite.com.br/test-email?to=seuemail@dominio.com`
-> A tela informará imediatamente o resultado do teste ou o diagnóstico exato de erro caso o provedor rejeite a conexão.
+> **✉️ Testando o envio:** em **Administração → Configuração de E-mail**, clique em *Enviar e-mail de teste*. Se o provedor recusar, a resposta dele aparece na tela.
+
+##### Alertas de prazo (cron opcional)
+Nada precisa ser configurado: os alertas saem no primeiro acesso do dia após as 8h. Para que saiam mesmo em dias sem acesso, crie no cPanel **um** cron diário (o horário é o do servidor):
+
+```
+0 8 * * * php /caminho/do/gaspar/artisan app:check-demand-deadlines
+```
 
 #### 6. Como Atualizar o Sistema em Produção
 Sempre que fizer novas alterações no código ou criar novas migrations:
@@ -199,13 +198,13 @@ DB_DATABASE=gaspar
 DB_USERNAME=root
 DB_PASSWORD=
 
-# Configuração SMTP (Exemplo Titan Mail / HostGator)
+# Configuração SMTP (qualquer provedor)
 MAIL_MAILER=smtp
-MAIL_HOST=smtp.titan.email
-MAIL_PORT=465
+MAIL_SCHEME=smtp
+MAIL_HOST=mail.seu-dominio.com.br
+MAIL_PORT=587
 MAIL_USERNAME=no-reply@seu-dominio.com.br
 MAIL_PASSWORD=SuaSenhaAqui
-MAIL_ENCRYPTION=ssl
 MAIL_FROM_ADDRESS=no-reply@seu-dominio.com.br
 MAIL_FROM_NAME="Sistema Gaspar"
 ```

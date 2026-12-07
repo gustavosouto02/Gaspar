@@ -6,6 +6,7 @@ use App\Enums\DemandStatusEnum;
 use App\Models\Demand;
 use App\Notifications\DemandDeadlineNotification;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 
 class CheckDemandDeadlines extends Command
 {
@@ -27,6 +28,24 @@ class CheckDemandDeadlines extends Command
      * Execute the console command.
      */
     public function handle()
+    {
+        // Cron e disparo por acesso podem coincidir: só um envia por vez
+        $lock = Cache::lock('check-demand-deadlines', 600);
+
+        if (! $lock->get()) {
+            $this->warn('Já existe uma verificação de prazos em andamento.');
+
+            return Command::SUCCESS;
+        }
+
+        try {
+            return $this->sendAlerts();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function sendAlerts(): int
     {
         $today = now()->startOfDay();
         $todayDate = $today->toDateString();
