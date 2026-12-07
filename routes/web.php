@@ -21,8 +21,8 @@ Route::post('/instalar', [InstaladorController::class, 'executarInstalacao'])->n
 
 // Rotas restritas exclusivamente a administradores autenticados
 Route::middleware([EnsureAdmin::class])->group(function () {
-    Route::get('/desinstalar', [InstaladorController::class, 'desinstalar'])->name('desinstalar');
-    Route::post('/desinstalar', [InstaladorController::class, 'executarDesinstalacao'])->name('desinstalar.post');
+    // Só funciona logo após as confirmações do botão no Painel de Controle
+    Route::get('/desinstalar/executar', [InstaladorController::class, 'executarDesinstalacao'])->name('desinstalar.executar');
 
     Route::post('/update-system', function () {
         Artisan::call('optimize:clear');

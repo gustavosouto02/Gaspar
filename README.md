@@ -61,7 +61,7 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 - Rastreamento estruturado de eventos (`created`, `updated`, `deleted`, `transition`) com captura de valores anteriores e novos em formato JSON, IP do usuário e User-Agent.
 
 ### 7. Instalador e Utilitários de Hospedagem
-- Rotas guiadas para instalação (`/instalar`) e desinstalação (`/desinstalar`) em hospedagens cPanel/HostGator.
+- Rota guiada para instalação (`/instalar`) em hospedagens cPanel/HostGator; a desinstalação é feita pelo botão **Desinstalar sistema** no Painel de Controle (somente administrador, com três confirmações e senha).
 - Rota para gatilho de prazos via Web (`/trigger-deadlines`) para integração com Cron jobs web.
 
 ---

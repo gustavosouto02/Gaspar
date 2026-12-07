@@ -23,6 +23,6 @@ class SuiteIsolationTest extends TestCase
         unlink(storage_path('app/installed.txt'));
 
         // Rota do grupo "web", onde o EnsureInstalled atua
-        $this->get('/desinstalar')->assertRedirect(route('instalar'));
+        $this->get('/desinstalar/executar')->assertRedirect(route('instalar'));
     }
 }
