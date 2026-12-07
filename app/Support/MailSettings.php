@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Facades\Mail;
+
 /**
  * Traduz o que o usuário informa sobre o servidor SMTP (de qualquer provedor)
  * para a configuração que o Laravel entende.
@@ -43,6 +45,30 @@ class MailSettings
         $domain = preg_replace('/^(smtp|mail)\./i', '', (string) $host);
 
         return str_contains($domain, '.') ? "no-reply@{$domain}" : 'no-reply@example.com';
+    }
+
+    /**
+     * Envia uma mensagem de teste com as variáveis informadas, sem depender do que está salvo.
+     * Lança a exceção do servidor quando o envio é recusado.
+     */
+    public static function sendTest(array $env, string $recipient): void
+    {
+        Mail::build([
+            'transport' => 'smtp',
+            'scheme' => $env['MAIL_SCHEME'],
+            'host' => $env['MAIL_HOST'],
+            'port' => (int) $env['MAIL_PORT'],
+            'username' => $env['MAIL_USERNAME'] ?: null,
+            'password' => $env['MAIL_PASSWORD'] ?: null,
+            'timeout' => config('mail.mailers.smtp.timeout'),
+            'local_domain' => config('mail.mailers.smtp.local_domain'),
+        ])->raw(
+            'Este é um e-mail de teste do Gaspar. Se ele chegou, o envio está funcionando.',
+            fn ($message) => $message
+                ->from($env['MAIL_FROM_ADDRESS'], $env['MAIL_FROM_NAME'])
+                ->to($recipient)
+                ->subject('Teste de e-mail - Gaspar'),
+        );
     }
 
     /**

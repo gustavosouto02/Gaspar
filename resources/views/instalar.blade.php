@@ -256,6 +256,31 @@
         }
 
         /* Botão */
+        .mail-test {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .mail-test input {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .mail-test button {
+            padding: 0 1rem;
+            border: 1px solid var(--accent);
+            border-radius: 8px;
+            background: transparent;
+            color: var(--accent);
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .mail-test button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
         .btn-install {
             width: 100%;
             padding: 0.8rem 1.5rem;
@@ -574,6 +599,17 @@
                                 placeholder="no-reply@seudominio.com.br">
                             <span class="input-hint">Preencha se o usuário SMTP não for um e-mail</span>
                         </div>
+
+                        <div class="form-group">
+                            <label for="mail_test_recipient">Testar o envio (opcional)</label>
+                            <div class="mail-test">
+                                <input type="email" id="mail_test_recipient" name="mail_test_recipient"
+                                    value="{{ old('mail_test_recipient') }}"
+                                    placeholder="seu-email@exemplo.com">
+                                <button type="button" id="btnTestMail" data-url="{{ route('instalar.testar-email') }}">Enviar teste</button>
+                            </div>
+                            <span class="input-hint" id="mailTestResult" role="status">Usa os dados acima, antes de instalar</span>
+                        </div>
                     </div>
                 </div>
 
@@ -597,6 +633,31 @@
             const btn = document.getElementById('btnInstall');
             btn.classList.add('loading');
             btn.disabled = true;
+        });
+
+        const testButton = document.getElementById('btnTestMail');
+
+        testButton.addEventListener('click', async function () {
+            const result = document.getElementById('mailTestResult');
+            testButton.disabled = true;
+            result.style.color = '';
+            result.textContent = 'Enviando…';
+
+            try {
+                const response = await fetch(testButton.dataset.url, {
+                    method: 'POST',
+                    headers: { Accept: 'application/json' },
+                    body: new FormData(document.getElementById('installForm')),
+                });
+                const data = await response.json();
+                result.style.color = data.ok ? '#10b981' : '#f87171';
+                result.textContent = data.message || 'Não foi possível testar. Recarregue a página e tente de novo.';
+            } catch (error) {
+                result.style.color = '#f87171';
+                result.textContent = 'Não foi possível testar. Recarregue a página e tente de novo.';
+            } finally {
+                testButton.disabled = false;
+            }
         });
     </script>
 </body>

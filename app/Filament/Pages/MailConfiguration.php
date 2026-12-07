@@ -14,7 +14,6 @@ use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 class MailConfiguration extends Page implements HasForms
@@ -138,13 +137,7 @@ class MailConfiguration extends Page implements HasForms
         }
 
         try {
-            Mail::build($this->mailerConfig($env))->raw(
-                'Este é um e-mail de teste do Gaspar. Se ele chegou, o envio está funcionando.',
-                fn ($message) => $message
-                    ->from($env['MAIL_FROM_ADDRESS'], $env['MAIL_FROM_NAME'])
-                    ->to($recipient)
-                    ->subject('Teste de e-mail - Gaspar'),
-            );
+            MailSettings::sendTest($env, $recipient);
         } catch (Throwable $e) {
             Notification::make()
                 ->danger()
@@ -196,19 +189,5 @@ class MailConfiguration extends Page implements HasForms
         }
 
         return MailSettings::env($data);
-    }
-
-    protected function mailerConfig(array $env): array
-    {
-        return [
-            'transport' => 'smtp',
-            'scheme' => $env['MAIL_SCHEME'],
-            'host' => $env['MAIL_HOST'],
-            'port' => (int) $env['MAIL_PORT'],
-            'username' => $env['MAIL_USERNAME'] ?: null,
-            'password' => $env['MAIL_PASSWORD'] ?: null,
-            'timeout' => config('mail.mailers.smtp.timeout'),
-            'local_domain' => config('mail.mailers.smtp.local_domain'),
-        ];
     }
 }

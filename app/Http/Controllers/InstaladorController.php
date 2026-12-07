@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
 use App\Models\User;
 use App\Enums\UserRoleEnum;
 use App\Support\EnvFile;
@@ -30,6 +31,43 @@ class InstaladorController extends Controller
         }
 
         return view('instalar');
+    }
+
+    /**
+     * Testa o e-mail com o que está digitado no assistente, antes de instalar.
+     * Só existe durante a instalação: depois dela, o teste fica no painel, restrito ao administrador.
+     */
+    public function testarEmail(Request $request)
+    {
+        abort_if($this->isInstalled(), 403);
+
+        $data = Validator::make($request->all(), [
+            'mail_host'           => 'required|string|max:255',
+            'mail_port'           => 'nullable|integer|min:1|max:65535',
+            'mail_encryption'     => 'nullable|string|in:auto,ssl,tls',
+            'mail_username'       => 'nullable|string|max:255',
+            'mail_password'       => 'nullable|string|max:255',
+            'mail_from_address'   => 'nullable|email|max:255',
+            'mail_from_name'      => 'nullable|string|max:150',
+            'mail_test_recipient' => 'required|email|max:255',
+        ], [
+            'mail_host.required'           => 'Informe o servidor SMTP.',
+            'mail_test_recipient.required' => 'Informe para qual e-mail enviar o teste.',
+            'mail_test_recipient.email'    => 'O destinatário do teste não é um e-mail válido.',
+            'mail_from_address.email'      => 'O e-mail do remetente não é válido.',
+        ]);
+
+        if ($data->fails()) {
+            return response()->json(['ok' => false, 'message' => $data->errors()->first()], 422);
+        }
+
+        try {
+            MailSettings::sendTest($this->mailEnv($request), $request->input('mail_test_recipient'));
+        } catch (\Throwable $e) {
+            return response()->json(['ok' => false, 'message' => 'O servidor recusou o envio: ' . $e->getMessage()], 422);
+        }
+
+        return response()->json(['ok' => true, 'message' => 'E-mail de teste enviado. Confira a caixa de entrada e o spam.']);
     }
 
     /**
@@ -143,15 +181,7 @@ class InstaladorController extends Controller
         }
 
         // 7. Normaliza as configurações de e-mail / SMTP
-        $mail = MailSettings::env([
-            'host'         => $request->input('mail_host'),
-            'port'         => $request->input('mail_port'),
-            'security'     => $request->input('mail_encryption'),
-            'username'     => $request->input('mail_username'),
-            'password'     => $request->input('mail_password'),
-            'from_address' => $request->input('mail_from_address'),
-            'from_name'    => $request->input('mail_from_name'),
-        ]);
+        $mail = $this->mailEnv($request);
 
         // 8. Registra a gravação do .env para DEPOIS de a resposta ser enviada ao navegador.
         // O callback app()->terminating() roda após o Laravel enviar a resposta HTTP completa.
@@ -465,6 +495,22 @@ class InstaladorController extends Controller
 </body>
 </html>
 HTML;
+    }
+
+    /**
+     * Converte os campos de e-mail do assistente em variáveis do .env.
+     */
+    protected function mailEnv(Request $request): array
+    {
+        return MailSettings::env([
+            'host'         => $request->input('mail_host'),
+            'port'         => $request->input('mail_port'),
+            'security'     => $request->input('mail_encryption'),
+            'username'     => $request->input('mail_username'),
+            'password'     => $request->input('mail_password'),
+            'from_address' => $request->input('mail_from_address'),
+            'from_name'    => $request->input('mail_from_name'),
+        ]);
     }
 
     /**

@@ -18,6 +18,9 @@ Route::get('/', function () {
 
 Route::get('/instalar', [InstaladorController::class, 'instalar'])->name('instalar');
 Route::post('/instalar', [InstaladorController::class, 'executarInstalacao'])->name('instalar.post');
+Route::post('/instalar/testar-email', [InstaladorController::class, 'testarEmail'])
+    ->middleware('throttle:10,1')
+    ->name('instalar.testar-email');
 
 // Rotas restritas exclusivamente a administradores autenticados
 Route::middleware([EnsureAdmin::class])->group(function () {
