@@ -310,7 +310,7 @@
 
             <div class="credential-row">
                 <span class="credential-label">Servidor SMTP</span>
-                <span class="credential-value">{{ $mail_host }}:{{ $mail_port }} ({{ strtoupper($mail_encryption ?: 'NENHUMA') }})</span>
+                <span class="credential-value">{{ $mail_host }}:{{ $mail_port }}</span>
             </div>
             <div class="credential-row">
                 <span class="credential-label">Remetente</span>

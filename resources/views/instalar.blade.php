@@ -256,6 +256,31 @@
         }
 
         /* Botão */
+        .mail-test {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .mail-test input {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .mail-test button {
+            padding: 0 1rem;
+            border: 1px solid var(--accent);
+            border-radius: 8px;
+            background: transparent;
+            color: var(--accent);
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .mail-test button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
         .btn-install {
             width: 100%;
             padding: 0.8rem 1.5rem;
@@ -519,16 +544,16 @@
                             <div class="form-group">
                                 <label for="mail_host">Servidor SMTP</label>
                                 <input type="text" id="mail_host" name="mail_host"
-                                    value="{{ old('mail_host', 'smtp.titan.email') }}"
-                                    placeholder="smtp.titan.email">
-                                <span class="input-hint">Ex: smtp.titan.email, mail.dominio.com</span>
+                                    value="{{ old('mail_host') }}"
+                                    placeholder="mail.seudominio.com.br">
+                                <span class="input-hint">cPanel: mail.seudominio.com.br · Titan: smtp.titan.email · Gmail: smtp.gmail.com. Em branco, configure depois no painel.</span>
                             </div>
                             <div class="form-group">
                                 <label for="mail_port">Porta SMTP</label>
                                 <input type="number" id="mail_port" name="mail_port"
-                                    value="{{ old('mail_port', '465') }}"
-                                    placeholder="465">
-                                <span class="input-hint">Padrão 465 (SSL) ou 587 (TLS)</span>
+                                    value="{{ old('mail_port', '587') }}"
+                                    placeholder="587">
+                                <span class="input-hint">Normalmente 587 ou 465</span>
                             </div>
                         </div>
 
@@ -536,9 +561,9 @@
                             <div class="form-group">
                                 <label for="mail_encryption">Segurança / Criptografia</label>
                                 <select id="mail_encryption" name="mail_encryption">
-                                    <option value="ssl" {{ old('mail_encryption', 'ssl') === 'ssl' ? 'selected' : '' }}>SSL / SMTPS (Porta 465)</option>
-                                    <option value="tls" {{ old('mail_encryption', 'tls') === 'tls' ? 'selected' : '' }}>TLS / STARTTLS (Porta 587)</option>
-                                    <option value="none" {{ old('mail_encryption') === 'none' ? 'selected' : '' }}>Nenhuma</option>
+                                    @foreach (\App\Support\MailSettings::SECURITY_OPTIONS as $value => $label)
+                                        <option value="{{ $value }}" @selected(old('mail_encryption', 'auto') === $value)>{{ $label }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div class="form-group">
@@ -552,11 +577,11 @@
 
                         <div class="form-grid-row">
                             <div class="form-group">
-                                <label for="mail_username">E-mail de Envio</label>
+                                <label for="mail_username">Usuário SMTP</label>
                                 <input type="text" id="mail_username" name="mail_username"
                                     value="{{ old('mail_username') }}"
                                     placeholder="no-reply@seudominio.com.br">
-                                <span class="input-hint">Conta usada para autenticar e como remetente</span>
+                                <span class="input-hint">Normalmente o e-mail completo</span>
                             </div>
                             <div class="form-group">
                                 <label for="mail_password">Senha do E-mail</label>
@@ -565,6 +590,25 @@
                                     placeholder="••••••••">
                                 <span class="input-hint">Senha da conta de e-mail</span>
                             </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="mail_from_address">E-mail do Remetente (opcional)</label>
+                            <input type="text" id="mail_from_address" name="mail_from_address"
+                                value="{{ old('mail_from_address') }}"
+                                placeholder="no-reply@seudominio.com.br">
+                            <span class="input-hint">Preencha se o usuário SMTP não for um e-mail</span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="mail_test_recipient">Testar o envio (opcional)</label>
+                            <div class="mail-test">
+                                <input type="email" id="mail_test_recipient" name="mail_test_recipient"
+                                    value="{{ old('mail_test_recipient') }}"
+                                    placeholder="seu-email@exemplo.com">
+                                <button type="button" id="btnTestMail" data-url="{{ route('instalar.testar-email') }}">Enviar teste</button>
+                            </div>
+                            <span class="input-hint" id="mailTestResult" role="status">Usa os dados acima, antes de instalar</span>
                         </div>
                     </div>
                 </div>
@@ -589,6 +633,31 @@
             const btn = document.getElementById('btnInstall');
             btn.classList.add('loading');
             btn.disabled = true;
+        });
+
+        const testButton = document.getElementById('btnTestMail');
+
+        testButton.addEventListener('click', async function () {
+            const result = document.getElementById('mailTestResult');
+            testButton.disabled = true;
+            result.style.color = '';
+            result.textContent = 'Enviando…';
+
+            try {
+                const response = await fetch(testButton.dataset.url, {
+                    method: 'POST',
+                    headers: { Accept: 'application/json' },
+                    body: new FormData(document.getElementById('installForm')),
+                });
+                const data = await response.json();
+                result.style.color = data.ok ? '#10b981' : '#f87171';
+                result.textContent = data.message || 'Não foi possível testar. Recarregue a página e tente de novo.';
+            } catch (error) {
+                result.style.color = '#f87171';
+                result.textContent = 'Não foi possível testar. Recarregue a página e tente de novo.';
+            } finally {
+                testButton.disabled = false;
+            }
         });
     </script>
 </body>
