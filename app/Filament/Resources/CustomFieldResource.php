@@ -124,7 +124,7 @@ class CustomFieldResource extends Resource
 
                     Forms\Components\Select::make('lookup_field')
                         ->label('Campo do cadastro')
-                        ->placeholder('Registro inteiro (como hoje)')
+                        ->placeholder('Nome')
                         ->options(fn (Forms\Get $get) => LookupResolver::fieldOptions(
                             $get('lookup_source'),
                             $get('lookup_record_type_id'),
@@ -143,7 +143,7 @@ class CustomFieldResource extends Resource
                         })
                         ->disabled(fn (?CustomField $record) => (bool) $record?->hasStoredValues())
                         ->dehydrated()
-                        ->helperText('Escolha o dado do cadastro que o usuário verá, por exemplo o CPF. Em branco, mostra o registro como antes.')
+                        ->helperText('Escolha o dado do cadastro que o usuário verá, por exemplo o CPF. Em "Nome", mostra o nome do registro (nos cadastros próprios, código e nome).')
                         ->visible(fn (Forms\Get $get) => $get('field_type') === \App\Enums\FieldTypeEnum::COMBO->value
                             && filled($get('lookup_source'))
                             && ($get('lookup_source') !== LookupResolver::RECORD_TYPE || filled($get('lookup_record_type_id')))),
