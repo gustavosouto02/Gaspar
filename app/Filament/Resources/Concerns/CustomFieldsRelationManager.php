@@ -83,11 +83,15 @@ class CustomFieldsRelationManager extends RelationManager
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('name')
+                    ->label('Nome')
                     ->searchable(['name', 'key'])
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('field_type')
                     ->badge()
+                    // Etiqueta neutra: laranja fica reservado para ação e seleção
+                    ->color('gray')
+                    ->formatStateUsing(fn ($state): string => \App\Enums\FieldTypeEnum::badgeLabel($state))
                     ->label('Tipo'),
             ])
             ->defaultSort('field_order')

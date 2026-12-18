@@ -36,6 +36,8 @@ trait HasKanbanView
                     ->icon('heroicon-o-list-bullet')
                     ->size('sm')
                     ->color(fn () => $this->isKanban() ? 'gray' : 'primary')
+                    // Seleção, não ação: fundo laranja suave (ver .gaspar-view-toggle em public/css/gaspar.css)
+                    ->extraAttributes(fn () => ['class' => 'gaspar-view-toggle', 'aria-pressed' => $this->isKanban() ? 'false' : 'true'])
                     ->action(fn () => $this->viewMode = 'list'),
 
                 Tables\Actions\Action::make('view_kanban')
@@ -43,6 +45,7 @@ trait HasKanbanView
                     ->icon('heroicon-o-view-columns')
                     ->size('sm')
                     ->color(fn () => $this->isKanban() ? 'primary' : 'gray')
+                    ->extraAttributes(fn () => ['class' => 'gaspar-view-toggle', 'aria-pressed' => $this->isKanban() ? 'true' : 'false'])
                     ->action(fn () => $this->viewMode = 'kanban'),
             ])
             // No modo quadro os registros são renderizados pela view do Kanban,
