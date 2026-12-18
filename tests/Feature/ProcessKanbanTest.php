@@ -243,13 +243,13 @@ class ProcessKanbanTest extends TestCase
         ]);
 
         Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])
-            ->assertDontSee('text-danger-600', false);
+            ->assertDontSee('gaspar-postit__late', false);
 
         // Em andamento com o prazo vencido continua marcada como atrasada
         $this->demanda($this->aprovando, ['sla_due_at' => now()->subDays(2)]);
 
         Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])
-            ->assertSee('text-danger-600', false);
+            ->assertSee('gaspar-postit__late', false);
     }
 
     public function test_card_do_widget_do_painel_continua_marcando_atraso_em_situacao_final(): void
@@ -262,8 +262,8 @@ class ProcessKanbanTest extends TestCase
             ['demanda' => $demanda, 'widget' => $widget],
         );
 
-        $card(true)->assertSee('text-danger-600', false);
-        $card(false)->assertDontSee('text-danger-600', false);
+        $card(true)->assertSee('gaspar-postit__late', false);
+        $card(false)->assertDontSee('gaspar-postit__late', false);
     }
 
     public function test_concluida_com_prazo_passado_nao_recebe_atraso_no_quadro_mas_continua_no_widget(): void
@@ -276,12 +276,12 @@ class ProcessKanbanTest extends TestCase
             ['demanda' => $demanda, 'widget' => $widget],
         );
 
-        $card(false)->assertDontSee('text-danger-600', false);
-        $card(true)->assertSee('text-danger-600', false);
+        $card(false)->assertDontSee('gaspar-postit__late', false);
+        $card(true)->assertSee('gaspar-postit__late', false);
 
         $this->actingAs($this->admin);
         Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])
-            ->assertDontSee('text-danger-600', false);
+            ->assertDontSee('gaspar-postit__late', false);
     }
 
     public function test_card_mescla_a_classe_recebida_em_um_unico_atributo_class(): void
@@ -296,7 +296,7 @@ class ProcessKanbanTest extends TestCase
         $this->assertSame(1, preg_match_all('/<a\s[^>]*>/', $html, $tags));
         $this->assertSame(1, substr_count($tags[0][0], 'class='));
         $this->assertStringContainsString('minha-classe', $tags[0][0]);
-        $this->assertStringContainsString('rounded-lg', $tags[0][0]);
+        $this->assertStringContainsString('gaspar-postit', $tags[0][0]);
     }
 
     public function test_coluna_encerrada_ordena_pela_conclusao_mais_recente(): void
