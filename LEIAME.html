@@ -156,18 +156,21 @@
     <div class="container">
         <div class="header">
             <h1>Gaspar</h1>
-            <p>Manual de Instalação e Desinstalação (Drop-In)</p>
+            <p>Manual de instalação e atualização</p>
         </div>
 
         <div class="content">
             <div class="alert alert-info">
-                <strong>Bem-vindo ao Gaspar.</strong> Este sistema foi desenhado para ter uma instalação "Drop-In", o que significa que <strong>não é necessário utilizar o terminal (SSH)</strong> ou rodar comandos complexos no servidor. Siga o passo a passo abaixo para colocar o sistema no ar.
+                <strong>Qual pacote você recebeu?</strong> O <code>gaspar.zip</code> simples usa o assistente abaixo. Para versões assinadas como <code>gaspar-v1.0.0.zip</code>, o responsável técnico deve preparar a instalação versionada primeiro. Consulte o guia <code>docs/atualizacoes.md</code> do repositório.
+            </div>
+            <div class="alert alert-danger">
+                <strong>Já utiliza o Gaspar?</strong> Preserve os arquivos e o banco. Nunca extraia por cima de uma instalação existente. Após a preparação, use <strong>Administração → Atualizações</strong> para verificar versões, ler as mudanças e confirmar com sua senha. Aguarde a conclusão e confira o histórico. Se a operação falhar, informe o responsável técnico.
             </div>
 
             <h2>🚀 Requisitos do Servidor</h2>
             <ul>
                 <li>Servidor Web (Apache, Nginx, LiteSpeed, etc.)</li>
-                <li>PHP 8.2 ou superior</li>
+                <li>PHP 8.3, 8.4 ou 8.5, com pdo_mysql, intl e zip</li>
                 <li>Banco de Dados MySQL</li>
                 <li>Extensões PHP padrão do Laravel (BCMath, Ctype, Fileinfo, JSON, Mbstring, OpenSSL, PDO, Tokenizer, XML)</li>
             </ul>
@@ -176,26 +179,26 @@
             
             <h3>Passo 1: Upload e Extração</h3>
             <ol>
-                <li>Faça o upload do arquivo <code>gaspar.zip</code> para o seu servidor web (ex: dentro da pasta <code>public_html</code>, <code>www</code> ou em um subdomínio).</li>
+                <li>Envie o <code>gaspar.zip</code> para uma pasta nova e privada. Configure a raiz web na subpasta <code>public</code> da aplicação.</li>
                 <li>Descompacte o arquivo <code>.zip</code>. Ele irá extrair todos os arquivos do projeto.</li>
             </ol>
 
             <h3>Passo 2: Permissões de Escrita</h3>
             <p class="alert alert-info" style="margin-top: 1rem;">
-                O servidor web precisará de permissão para escrever e criar arquivos. Garanta que as pastas <code>storage</code> e <code>bootstrap/cache</code> possuam permissão <strong>775</strong>.
+                O servidor web precisará criar o <code>.env</code> e a trava <code>.managed-installed</code> na raiz privada. Garanta que as pastas <code>storage</code> e <code>bootstrap/cache</code> possuam permissão <strong>775</strong>.
             </p>
 
             <h3>Passo 3: Acesso e Assistente Web</h3>
             <ol>
                 <li>Abra o seu navegador e acesse a URL correspondente à pasta onde você extraiu o sistema. <br>
-                    <span class="highlight">Exemplo:</span> <code>http://seusite.com.br/gaspar/public</code>
+                    <span class="highlight">Exemplo:</span> <code>https://gaspar.seusite.com.br</code>
                 </li>
                 <li>O sistema detectará automaticamente que é o primeiro acesso e redirecionará você para o <strong>Assistente de Instalação</strong>.</li>
             </ol>
 
             <h3>Passo 4: Configuração no Assistente</h3>
             <ol>
-                <li><strong>Banco de Dados MySQL:</strong> Insira os dados de conexão (Host, Porta, Usuário, Senha e Nome do Banco). Se o banco não existir e seu usuário tiver privilégios, o sistema tentará criá-lo automaticamente.</li>
+                <li><strong>Banco de Dados MySQL:</strong> Use um banco vazio e exclusivo. Insira host, porta, usuário, senha e nome do banco. Se o banco não existir e seu usuário tiver privilégios, o sistema tentará criá-lo automaticamente.</li>
                 <li><strong>Provedor de E-mail (SMTP):</strong> preencha seguindo a seção <a href="#email">2. Configurando o E-mail</a> e use o botão <strong>Enviar teste</strong> para conferir antes de instalar. Se ainda não tiver os dados, deixe o servidor em branco e configure depois pelo painel.</li>
                 <li>Clique em <strong>Instalar Gaspar</strong>.</li>
             </ol>
@@ -203,7 +206,7 @@
                 <em>O que acontece por baixo dos panos:</em> O sistema gera as chaves de criptografia, cria o arquivo <code>.env</code> com as configurações informadas, constrói todas as tabelas do banco de dados e cria a trava de segurança (<code>installed.txt</code>).
             </p>
             <div class="alert alert-danger">
-                <strong>Primeiro acesso:</strong> o assistente cria o administrador <code>admin@gaspar.com</code> com a senha <code>admin</code>. Troque a senha logo após entrar, no menu <strong>Usuários</strong>.
+                <strong>Primeiro acesso:</strong> o assistente cria o administrador <code>admin@gaspar.com</code> com uma senha aleatória exibida ao concluir. Troque a senha logo após entrar, no menu <strong>Usuários</strong>.
             </div>
 
             <h2 id="email">✉️ 2. Configurando o E-mail</h2>
@@ -310,7 +313,7 @@
             <p style="margin-bottom: 1.5rem; color: var(--text-muted); font-size: 0.9rem;">Em outro fuso, use a hora do servidor que corresponde às 8h de Brasília. Se já existir uma tarefa do Gaspar rodando a cada minuto (<code>schedule:run</code>), apague-a.</p>
 
             <h2>🗑️ 3. Como Desinstalar o Sistema (Wipe Completo)</h2>
-            <p style="margin-bottom: 1rem; color: var(--text-muted);">Se você precisar formatar o sistema, limpar todos os dados de testes ou refazer a instalação do zero, use o módulo de desinstalação seguro.</p>
+            <p style="margin-bottom: 1rem; color: var(--text-muted);">O botão está disponível apenas em instalações simples. Se você precisar formatar o sistema, limpar todos os dados de testes ou refazer a instalação do zero, use o módulo de desinstalação seguro.</p>
             
             <ol>
                 <li>Entre como <strong>Administrador</strong>, abra o <em>Painel de Controle</em> e clique em <strong>Desinstalar sistema</strong>.</li>
