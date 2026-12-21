@@ -286,7 +286,7 @@ class EditDemand extends EditRecord
             return [];
         }
 
-        $permissions = app(FieldPermissionResolver::class)->resolve($entity, $status, $user);
+        $permissions = app(FieldPermissionResolver::class)->resolve($entity, $status, $user, $this->getRecord());
 
         return array_keys(array_filter(
             $permissions,

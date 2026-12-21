@@ -45,4 +45,17 @@ enum FieldPermissionEnum: string
 
         return $options;
     }
+
+    /**
+     * Opções válidas para Leitores (usuários fora do processo não editam campos)
+     *
+     * @return array<string, string>
+     */
+    public static function readerOptions(): array
+    {
+        return [
+            self::READONLY->value => self::READONLY->label(),
+            self::HIDDEN->value => self::HIDDEN->label(),
+        ];
+    }
 }

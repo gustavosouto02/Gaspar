@@ -26,9 +26,26 @@
                     Este processo não possui campos customizados configurados.
                 </p>
             @else
-                <p class="text-xs text-gray-500 dark:text-gray-400">
-                    Por padrão, os campos iniciam como "Somente leitura".
-                </p>
+                <div class="max-w-md">
+                    <label for="scope-selector" class="fi-fo-field-wrp-label inline-flex items-center gap-x-3 text-sm font-medium">
+                        Público
+                    </label>
+                    <select
+                        id="scope-selector"
+                        wire:model.live="scope"
+                        class="fi-select-input block w-full rounded-lg border-gray-300 shadow-sm text-sm dark:bg-gray-900 dark:border-gray-700 dark:text-white"
+                    >
+                        <option value="participants">Participantes do processo</option>
+                        <option value="readers">Leitores</option>
+                    </select>
+                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        @if ($this->isReaderScope())
+                            Aplica-se a usuários fora do processo (exceto administradores e gestores autorizados). Por padrão, os campos iniciam como "Somente leitura".
+                        @else
+                            Por padrão, os campos iniciam como "Somente leitura".
+                        @endif
+                    </p>
+                </div>
 
                 <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
                     <table class="w-full text-sm">

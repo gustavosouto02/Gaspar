@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\DemandStatusEnum;
 use App\Enums\FieldPermissionEnum;
+use App\Enums\UserRoleEnum;
 use App\Exceptions\DemandTransitionException;
 use App\Models\ActivityLog;
 use App\Models\CustomField;
@@ -217,15 +218,13 @@ class DemandTransitionService
         $currentStatus = $demand->processStatus;
         $entity = $demand->entity;
 
-        if (! $currentStatus || ! $entity) {
+        if (! $currentStatus || ! $entity || $user->user_role === UserRoleEnum::ADMIN) {
             return;
         }
 
-        $permissions = $this->permissionResolver->resolve($entity, $currentStatus, $user);
-
         $requiredIds = array_keys(array_filter(
-            $permissions,
-            fn (FieldPermissionEnum $permission) => $permission === FieldPermissionEnum::REQUIRED
+            $this->permissionResolver->possiblePermissions($entity, $currentStatus),
+            fn (array $permissions) => in_array(FieldPermissionEnum::REQUIRED, $permissions, true)
         ));
 
         if (empty($requiredIds)) {
