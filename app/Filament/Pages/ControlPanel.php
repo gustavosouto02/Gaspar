@@ -56,7 +56,7 @@ class ControlPanel extends BaseDashboard
             ->label('Desinstalar sistema')
             ->icon('heroicon-o-trash')
             ->color('danger')
-            ->visible(fn (): bool => (bool) auth()->user()?->isAdmin())
+            ->visible(fn (): bool => ! is_file(base_path('.managed')) && (bool) auth()->user()?->isAdmin())
             ->modalHeading('Desinstalar o Gaspar')
             ->modalSubmitAction(fn ($action) => $action->label('Desinstalar definitivamente')->color('danger'))
             ->steps([

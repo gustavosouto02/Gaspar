@@ -27,13 +27,9 @@ Route::middleware([EnsureAdmin::class])->group(function () {
     // Só funciona logo após as confirmações do botão no Painel de Controle
     Route::get('/desinstalar/executar', [InstaladorController::class, 'executarDesinstalacao'])->name('desinstalar.executar');
 
-    Route::post('/update-system', function () {
-        Artisan::call('optimize:clear');
-        Artisan::call('migrate', ['--force' => true]);
-        Artisan::call('queue:work', ['--stop-when-empty' => true]);
-
-        return 'Sistema atualizado, cache limpo, migrações sincronizadas e fila processada com sucesso!';
-    })->name('admin.update-system');
+    Route::post('/update-system', fn () => response(
+        'Use Administração → Atualizações. A migração direta foi desativada.', 410
+    ))->name('admin.update-system');
 
     // Permite rodar o seed do processo AQUI em hospedagens sem SSH (ex: HostGator).
     // GET exibe a confirmação; POST executa, pois o seeder recria as demandas do processo.
@@ -54,6 +50,7 @@ Route::middleware([EnsureAdmin::class])->group(function () {
     })->name('admin.seed-aqui.confirm');
 
     Route::post('/seed-aqui', function () {
+        abort_if(is_file(base_path('.managed')), 403);
         Artisan::call('migrate', ['--force' => true]);
         $migrateOutput = Artisan::output();
 
