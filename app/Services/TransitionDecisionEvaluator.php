@@ -29,7 +29,7 @@ class TransitionDecisionEvaluator
         $rules = $transition->rules()->with('toStatus')->get();
 
         foreach ($rules as $rule) {
-            if ($this->ruleMatches($rule, $values)) {
+            if ($this->ruleMatches($rule, $values, $demand)) {
                 return new TransitionDecision($rule->to_status_id, $rule);
             }
         }
@@ -44,7 +44,7 @@ class TransitionDecisionEvaluator
     /**
      * Todas as condições da regra combinam com E; regra sem condições nunca casa.
      */
-    private function ruleMatches(TransitionRule $rule, Collection $values): bool
+    private function ruleMatches(TransitionRule $rule, Collection $values, Demand $demand): bool
     {
         $conditions = $rule->conditions ?? [];
 
@@ -53,7 +53,7 @@ class TransitionDecisionEvaluator
         }
 
         foreach ($conditions as $condition) {
-            if (! $this->conditionMatches($condition, $values)) {
+            if (! $this->conditionMatches($condition, $values, $demand)) {
                 return false;
             }
         }
@@ -61,16 +61,33 @@ class TransitionDecisionEvaluator
         return true;
     }
 
-    private function conditionMatches(array $condition, Collection $values): bool
+    private function conditionMatches(array $condition, Collection $values, Demand $demand): bool
     {
-        $field = CustomField::find($condition['field_id'] ?? null);
+        $fieldId = $condition['field_id'] ?? null;
 
-        if (! $field) {
-            throw new DemandTransitionException('Uma regra da transição condicional referencia um campo que não existe mais. Revise a tabela de decisão.');
+        if (DemandRuleFields::isNative($fieldId)) {
+            $meta = DemandRuleFields::FIELDS[$fieldId] ?? null;
+
+            if (! $meta) {
+                throw new DemandTransitionException('Uma regra da transição condicional referencia um campo que não existe mais. Revise a tabela de decisão.');
+            }
+
+            $fieldName = $meta['label'];
+            $fieldType = $meta['type'];
+            $raw = DemandRuleFields::extractValue($fieldId, $demand);
+        } else {
+            $field = CustomField::find($fieldId);
+
+            if (! $field) {
+                throw new DemandTransitionException('Uma regra da transição condicional referencia um campo que não existe mais. Revise a tabela de decisão.');
+            }
+
+            $fieldName = $field->name;
+            $fieldType = $field->field_type;
+            $raw = $values->get($field->id)?->value;
         }
 
         $operator = RuleOperatorEnum::from($condition['operator']);
-        $raw      = $values->get($field->id)?->value;
         $isEmpty  = $raw === null || trim((string) $raw) === '';
 
         if ($operator === RuleOperatorEnum::IS_EMPTY) {
@@ -89,12 +106,16 @@ class TransitionDecisionEvaluator
         }
 
         if ($isEmpty) {
-            throw new DemandTransitionException("O campo \"{$field->name}\" precisa estar preenchido para avaliar a transição condicional.");
+            throw new DemandTransitionException("O campo \"{$fieldName}\" precisa estar preenchido para avaliar a transição condicional.");
+        }
+
+        if ($fieldType === null) {
+            return false;
         }
 
         $expected = $condition['value'] ?? null;
 
-        return match ($field->field_type) {
+        return match ($fieldType) {
             FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY => $this->compareNumeric($raw, $operator, $expected),
             FieldTypeEnum::DATE => $this->compareDate($raw, $operator, $expected),
             FieldTypeEnum::SELECT, FieldTypeEnum::RADIO => $this->compareChoice($raw, $operator, $expected),
