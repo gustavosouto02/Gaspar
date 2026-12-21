@@ -502,7 +502,7 @@ class LookupFieldTest extends TestCase
 
         $this->assertSame('E-mail', $opcoes['native:email']);
         $this->assertSame('CPF', $opcoes['custom:cpf']);
-        $this->assertSame([], LookupResolver::fieldOptions('process'));
+        $this->assertArrayHasKey('native:name', LookupResolver::fieldOptions('process'));
     }
 
     public function test_vinculo_com_dado_escolhido_mostra_so_o_dado_e_busca_por_ele(): void
@@ -533,6 +533,28 @@ class LookupFieldTest extends TestCase
         $this->assertSame($cliente->code, $resolver->label(['source' => 'client', 'field' => 'native:password'], $cliente->id));
     }
 
+    public function test_vinculo_oferece_todos_os_campos_preenchiveis_do_projeto(): void
+    {
+        $opcoes = LookupResolver::fieldOptions('project');
+
+        foreach (['client_id', 'name', 'sponsor_name', 'status', 'budget', 'start_date_forecast'] as $coluna) {
+            $this->assertArrayHasKey("native:{$coluna}", $opcoes);
+        }
+        $this->assertArrayHasKey('native:phone', LookupResolver::fieldOptions('user'));
+        $this->assertArrayHasKey('native:user_role', LookupResolver::fieldOptions('user'));
+        $this->assertArrayNotHasKey('native:password', LookupResolver::fieldOptions('user'));
+    }
+
+    public function test_vinculo_mostra_nome_do_cliente_e_rotulo_do_status_do_projeto(): void
+    {
+        $cliente = Client::create(['name' => 'Acme', 'is_active' => true]);
+        $projeto = \App\Models\Project::create(['client_id' => $cliente->id, 'name' => 'Proj', 'acronym' => 'PRJ', 'is_active' => true, 'status' => 'PLANNING']);
+        $resolver = new LookupResolver;
+
+        $this->assertSame('Acme', $resolver->label(['source' => 'project', 'field' => 'native:client_id'], $projeto->id));
+        $this->assertSame('Planejamento', $resolver->label(['source' => 'project', 'field' => 'native:status'], $projeto->id));
+    }
+
     public function test_vinculo_com_dado_de_outro_cadastro(): void
     {
         [$tipo, $registro] = $this->cadastroEquipamentos();
@@ -560,7 +582,7 @@ class LookupFieldTest extends TestCase
             ->fillForm(['lookup_source' => 'client'])
             ->assertFormSet(['name' => 'Clientes'])
             ->fillForm(['lookup_field' => 'custom:cpf'])
-            ->assertFormSet(['name' => 'CPF'])
+            ->assertFormSet(['name' => 'CPF - Clientes'])
             ->call('create')
             ->assertHasNoFormErrors();
 
