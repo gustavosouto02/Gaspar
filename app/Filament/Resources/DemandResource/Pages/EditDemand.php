@@ -105,6 +105,11 @@ class EditDemand extends EditRecord
             $data['parent_demand_id'],
         );
 
+        // Dados da criação ficam travados depois do envio
+        if (DemandResource::isCreationDataLocked($this->record)) {
+            unset($data['title'], $data['description'], $data['client_id'], $data['project_id'], $data['supplier_id']);
+        }
+
         if ($this->isSubmittingDraft) {
             $data['status'] = DemandStatusEnum::ACTIVE->value;
 
