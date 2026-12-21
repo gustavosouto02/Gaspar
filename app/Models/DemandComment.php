@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Concerns\EditableComment;
+use App\Concerns\LogsActivity;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -10,7 +12,7 @@ use Illuminate\Support\Str;
 
 class DemandComment extends Model
 {
-    use HasFactory, HasUuids;
+    use EditableComment, HasFactory, HasUuids, LogsActivity;
 
     protected $fillable = [
         'demand_id',
@@ -21,6 +23,7 @@ class DemandComment extends Model
 
     protected $casts = [
         'is_internal' => 'boolean',
+        'edited_at' => 'datetime',
     ];
 
     public function newUniqueId(): string
@@ -65,6 +68,11 @@ class DemandComment extends Model
                 }
             });
         });
+    }
+
+    protected function commentOwner(): ?Model
+    {
+        return $this->demand;
     }
 
     public function demand(): BelongsTo

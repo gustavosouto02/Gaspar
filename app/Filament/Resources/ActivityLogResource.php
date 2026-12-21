@@ -159,12 +159,14 @@ class ActivityLogResource extends Resource
                 Tables\Filters\SelectFilter::make('auditable_type')
                     ->label('Entidade')
                     ->options([
-                        'App\Models\Demand'        => 'Demanda',
-                        'App\Models\CustomEntity'  => 'Processo',
-                        'App\Models\ProcessStatus' => 'Situação',
-                        'App\Models\ProcessRole'   => 'Papel',
-                        'App\Models\Client'        => 'Cliente',
-                        'App\Models\Project'       => 'Projeto',
+                        'App\Models\Demand'          => 'Demanda',
+                        'App\Models\DemandComment'   => 'Comentário de Demanda',
+                        'App\Models\Project'         => 'Projeto',
+                        'App\Models\ProjectProgress' => 'Comentário de Projeto',
+                        'App\Models\CustomEntity'    => 'Processo',
+                        'App\Models\ProcessStatus'   => 'Situação',
+                        'App\Models\ProcessRole'     => 'Papel',
+                        'App\Models\Client'          => 'Cliente',
                     ]),
 
                 Tables\Filters\Filter::make('created_at')

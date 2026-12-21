@@ -422,6 +422,11 @@
                         <td style="background-color: #fafafa;">
                             <div style="font-weight: 700; color: #0f172a;">{{ $comment->user?->name ?? 'Usuário' }}</div>
                             <div style="font-size: 9px; color: #64748b;">{{ $comment->created_at ? $comment->created_at->format('d/m/Y H:i') : '—' }}</div>
+                            @if($comment->isEdited())
+                                <div style="font-size: 8px; color: #64748b; font-style: italic; margin-top: 2px;">
+                                    (mensagem editada em {{ $comment->edited_at->format('d/m/Y H:i') }})
+                                </div>
+                            @endif
                         </td>
                         <td style="white-space: pre-line;">
                             {{ $comment->comment }}

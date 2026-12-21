@@ -2,39 +2,19 @@
 
 namespace App\Filament\Resources\DemandResource\Pages;
 
+use App\Filament\Resources\Concerns\ManagesComments;
 use App\Filament\Resources\DemandResource;
-use Filament\Actions;
-use Filament\Resources\Pages\ViewRecord;
-
 use App\Filament\Resources\DemandResource\Pages\Concerns\HasDemandHeaderActions;
+use Filament\Resources\Pages\ViewRecord;
 
 class ViewDemand extends ViewRecord
 {
     use HasDemandHeaderActions;
+    use ManagesComments;
 
     protected static string $resource = DemandResource::class;
 
     protected static string $view = 'filament.resources.demand-resource.pages.view-demand';
-
-    public string $new_treatment = '';
-
-    public function addTreatment()
-    {
-        if (empty(trim($this->new_treatment))) return;
-
-        \App\Models\DemandComment::create([
-            'demand_id' => $this->record->id,
-            'user_id' => auth()->id(),
-            'comment' => $this->new_treatment,
-        ]);
-
-        $this->new_treatment = '';
-
-        \Filament\Notifications\Notification::make()
-            ->title('Comentário registrado com sucesso!')
-            ->success()
-            ->send();
-    }
 
     /**
      * Ao carregar o form para visualização, injeta os valores salvos em

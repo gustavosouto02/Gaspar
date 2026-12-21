@@ -78,6 +78,14 @@ class Project extends Model
     }
 
     /**
+     * Indica se o projeto ainda está aberto (não encerrado nem cancelado).
+     */
+    public function isOpen(): bool
+    {
+        return ! ($this->status?->isFinal() ?? false);
+    }
+
+    /**
      * Indica se o usuário é um dos gestores do projeto.
      */
     public function isManagedBy(?User $user): bool
