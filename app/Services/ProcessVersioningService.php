@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\DemandStatusEnum;
+use App\Enums\FieldPermissionEnum;
 use App\Exceptions\ProcessVersioningException;
 use App\Models\CustomEntity;
 use App\Models\Demand;
@@ -172,6 +173,41 @@ class ProcessVersioningService
         }
 
         return $this->hasDemands($entity) ? self::LOCKED_STRUCTURE_MESSAGE : null;
+    }
+
+    /**
+     * Grava uma permissão de campo em todas as versões do processo (vigente, rascunho e antigas),
+     * mesmo travadas: permissões não exigem nova versão. Campos, situações e papéis são cadastros
+     * globais, então a mesma linha vale em cada versão; só as que têm o campo e a situação recebem.
+     */
+    public function syncFieldPermission(
+        CustomEntity $entity,
+        string $fieldId,
+        string $statusId,
+        ?string $roleId,
+        FieldPermissionEnum $permission,
+    ): void {
+        $rootId = $entity->root_entity_id ?: $entity->id;
+
+        DB::transaction(function () use ($rootId, $entity, $fieldId, $statusId, $roleId, $permission) {
+            $versions = CustomEntity::query()
+                ->where(fn ($q) => $q->where('root_entity_id', $rootId)->orWhere('id', $entity->id))
+                ->whereHas('fields', fn ($q) => $q->where('custom_fields.id', $fieldId))
+                ->whereHas('processStatuses', fn ($q) => $q->where('process_statuses.id', $statusId))
+                ->get();
+
+            foreach ($versions as $version) {
+                FieldPermission::updateOrCreate(
+                    [
+                        'entity_id' => $version->id,
+                        'custom_field_id' => $fieldId,
+                        'process_status_id' => $statusId,
+                        'process_role_id' => $roleId,
+                    ],
+                    ['permission' => $permission->value]
+                );
+            }
+        });
     }
 
     private function copyStructure(CustomEntity $source, CustomEntity $new): void
