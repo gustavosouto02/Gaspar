@@ -81,7 +81,9 @@ Para executar o projeto localmente ou em servidor:
 
 ## 📦 Instalação e Implantação no Servidor (Produção)
 
-O Gaspar oferece **dois métodos de instalação**: o método automatizado via `build.sh` (ideal para hospedagens compartilhadas como **HostGator / cPanel**, sem necessidade de terminal SSH) e o método tradicional via CLI/SSH para VPS e servidores dedicados.
+**Para clientes com atualizações pelo painel**, siga o [guia de instalação e atualização](docs/atualizacoes.md). O GitHub Actions testa e publica as versões assinadas a partir da `main`. O cliente instala o ZIP da Release uma vez e escolhe quando aplicar cada atualização. Instalações existentes exigem a adoção descrita na seção 6 do guia.
+
+Os métodos abaixo são para instalações simples, sem o atualizador configurado.
 
 ---
 
@@ -102,10 +104,10 @@ O script executará automaticamente:
 
 #### 2. Enviar para o Servidor (HostGator / cPanel)
 1. Acesse o **cPanel** da sua hospedagem e abra o **Gerenciador de Arquivos**.
-2. Navegue até o diretório onde o sistema ficará (ex: `public_html`, ou na pasta de um subdomínio como `public_html/gaspar`).
+2. Crie uma pasta privada fora de `public_html`.
 3. Faça o upload do arquivo `gaspar.zip`.
 4. Clique com o botão direito no arquivo e selecione **Extrair (Extract)**.
-5. *(Opcional)* Mova os arquivos extraídos da subpasta `gaspar/` diretamente para a raiz do seu subdomínio/domínio caso queira que ele responda direto no endereço principal.
+5. Configure a raiz web do domínio para servir somente `gaspar/public`. Se o provedor impedir essa configuração, use um ambiente compatível.
 
 #### 3. Configurar Permissões de Escrita
 No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretórios de cache e logs:
@@ -114,7 +116,7 @@ No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretório
   - `bootstrap/cache/`
 
 #### 4. Assistente de Instalação Web (Primeiro Acesso)
-1. Abra o navegador e acesse a URL do seu domínio ou subdomínio (ex: `https://gaspar.seusite.com.br` ou `https://seusite.com.br/gaspar/public`).
+1. Abra o navegador e acesse a URL do seu domínio ou subdomínio (ex: `https://gaspar.seusite.com.br`).
 2. O sistema detectará automaticamente que é a primeira instalação e redirecionará para a tela **`/instalar`**.
 3. Preencha as credenciais do **Banco de Dados MySQL**:
    - **Host do Banco:** geralmente `localhost`
@@ -129,7 +131,7 @@ No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretório
    - **Conta / E-mail de Envio (Usuário):** conta criada no cPanel/Titan (ex: `no-reply@seudominio.com.br`)
    - **Senha do E-mail:** senha da conta de e-mail
    - **E-mail do Remetente:** opcional (usa a conta de envio automaticamente se vazio)
-5. Clique em **Instalar Gaspar**.
+5. Use um banco vazio e exclusivo. Clique em **Instalar Gaspar** e guarde a senha aleatória exibida no final. Troque-a no primeiro acesso.
 > O assistente criará automaticamente o arquivo `.env` de produção com todas as configurações de banco e e-mail (sem necessidade de editar o `.env` manualmente), executará todas as migrações e criará a trava de segurança `installed.txt`.
 
 #### 5. Recomendações e Teste de E-mail (SMTP)

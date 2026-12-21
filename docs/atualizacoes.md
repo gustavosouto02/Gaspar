@@ -6,8 +6,8 @@
 
 | Momento | Responsável | Ação |
 |---|---|---|
-| Antes da primeira distribuição | Mantenedor | Validar o ambiente, gerar e guardar a chave privada e distribuir a chave pública por canal confiável. |
-| A cada versão | Mantenedor | Revisar mudanças, selecionar origens aceitas, criar a tag, executar o build, ensaiar e publicar a Release. |
+| Antes da primeira distribuição | Mantenedor | Validar o ambiente, proteger a chave privada e distribuir a chave pública por canal confiável. |
+| A cada versão | GitHub Actions | Testar, calcular a versão, assinar os pacotes e publicar a tag e a Release após entrada na main. |
 | Uma vez por cliente | Responsável técnico | Preparar PHP, MySQL, permissões, pasta e servidor web. Escolher instalação nova ou adoção. |
 | Ao atualizar | Administrador | Suspender integrações que escrevem no banco, verificar a versão e confirmar. Acompanhar o histórico e testar o acesso. |
 | Em cada execução | Gaspar | Verificar assinatura, origem, hashes e versão. Baixar arquivos novos e alterados, montar a pasta, bloquear acessos, fazer backup, restaurar em outro banco, migrar, validar e ativar. |
@@ -35,73 +35,50 @@ APP_DEBUG=false
 
 ## 3. Preparação do mantenedor
 
-Execute na raiz do repositório com PHP 8.4, Composer, Git, Bash, ZIP e GitHub CLI autenticado para publicação. O exemplo usa tags ilustrativas. Escolha o commit aprovado pela equipe para a primeira versão. Não distribua a branch de desenvolvimento automaticamente.
+1. Antes do primeiro merge, confira as permissões do GitHub Actions. O fluxo precisa de leitura para testes e de `contents: write` no job de publicação. Autorize as ações listadas em [release.yml](../.github/workflows/release.yml). Proteja a `main` e exija revisão das mudanças nos workflows, no empacotamento e no código de assinatura. Restrinja acesso de escrita a pessoas confiáveis. Outros workflows autorizados no repositório também podem solicitar um segredo do repositório.
+2. Mantenha uma única chave de produção. A pública está em [release.pub](../.github/release.pub). Distribua-a aos clientes por canal confiável e guarde uma cópia protegida da privada fora do computador. O segredo do Actions `GASPAR_SIGNING_KEY` contém o **conteúdo** do arquivo privado. Para restaurar o mesmo segredo a partir de uma cópia confiável, confira primeiro a pública e use o GitHub CLI autenticado.
 
 ```bash
-mkdir -p "$HOME/.config/gaspar"
-chmod 700 "$HOME/.config/gaspar"
-export GASPAR_SIGNING_KEY="$HOME/.config/gaspar/release.secret"
-php bin/release.php keygen "$GASPAR_SIGNING_KEY"
+cmp "$HOME/.config/gaspar/release.pub" .github/release.pub &&
+  gh secret set GASPAR_SIGNING_KEY --repo gustavosouto02/Gaspar < "$HOME/.config/gaspar/release.secret"
 ```
 
-O comando imprime a **chave pública** em base64 e grava a chave privada fora do repositório. Faça uma cópia protegida da privada. Compartilhe somente a pública e confira sua autenticidade fora do canal da Release. A chave é criada uma vez. Nos próximos terminais repita apenas o `export`. Se a chave for perdida ou comprometida, suspenda as publicações e reconfigure a confiança por procedimento assistido. Não há rotação automática.
-
-Confira o código a distribuir, inclusive os scripts executados pelo Composer. Execute os testes em um checkout confiável.
+3. Não gere outra chave a cada versão. A automação confere as assinaturas com a pública registrada. Em caso de perda ou comprometimento, suspenda a distribuição e planeje a troca assistida da chave nos clientes. Nunca coloque a privada no Git, no ZIP ou na máquina do cliente.
+4. Teste o código em uma cópia de confiança com PHP 8.4. Antes de integrar mudanças de banco, valide também uma cópia representativa dos dados do cliente.
 
 ```bash
 composer install
 php vendor/bin/phpunit --do-not-cache-result
+python3 .github/scripts/test_release.py
 GASPAR_MYSQL_BIN=/caminho/para/mysql/bin tests/Integration/updates-mysql.sh
 ```
 
-O teste de integração usa o commit HEAD, cria repositório, tags e chaves descartáveis e inicia um MySQL isolado sem TCP em uma pasta temporária. Requer também `mysqld`, `mysqladmin` e `unzip`. Execute como usuário comum. Ele não usa o banco configurado no projeto.
+O último teste usa o commit HEAD, cria repositório, tags e chaves descartáveis e inicia um MySQL isolado sem TCP. Requer também `mysqld`, `mysqladmin` e `unzip`. Execute como usuário comum. Esse ensaio é local e não usa o banco configurado no projeto.
 
-## 4. Criar e publicar versões
+## 4. Publicação automática
 
-### Primeira versão
-
-Confirme com `git status` e `git log -1` o commit que será publicado. Crie a tag e gere os arquivos localmente.
+**Antes de mesclar**, confira o resultado do PR em Actions. O workflow testa o código, monta o pacote de produção e simula a primeira assinatura com uma chave descartável. Essa etapa não publica nada. Para reproduzir o ensaio em um clone novo, sem pastas `prepared` e `dist`, execute os comandos abaixo.
 
 ```bash
-git tag -a v1.0.0 -m "Gaspar 1.0.0"
-./build.sh v1.0.0
+export GITHUB_EVENT_NAME=pull_request GITHUB_SHA="$(git rev-parse HEAD)"
+bash .github/scripts/build.sh
+python3 .github/scripts/publish.py --preview
 ```
 
-Os artefatos ficam em `dist/v1.0.0/`. O ZIP completo contém a pasta `gaspar/` com dependências de produção. `release.json` é o inventário dos arquivos e `manifest.json` identifica os pacotes disponíveis. Cada JSON tem uma assinatura destacada `.sig`. O pacote simples de `./build.sh` sem tag continua disponível, sem o atualizador ativado.
+**Ao entrar na main**, cada commit da linha principal com o workflow recebe uma tag e uma Release pública após a aprovação dos testes e das verificações. O primeiro merge já pode publicar. Um merge normal ou um squash gera uma versão. Vários commits diretos no mesmo push são processados em ordem. Os testes de todo o lote terminam antes de começar a publicação. O fluxo não requer servidor adicional, token pessoal ou execução manual de `build.sh`.
 
-Instale e teste o pacote numa máquina de homologação seguindo a seção 5. **Os próximos comandos enviam a tag e os arquivos ao GitHub**. Execute somente quando a distribuição estiver autorizada.
+| Mensagem do commit que chega à main | Próxima versão |
+|---|---|
+| Primeira publicação | `v1.0.0` |
+| Sem marcador | `v1.2.9` passa a `v1.2.10` |
+| Inclui `[release:minor]` | `v1.2.9` passa a `v1.3.0` |
+| Inclui `[release:major]` ou `BREAKING CHANGE:` | `v1.2.9` passa a `v2.0.0` com aviso de incompatibilidade |
 
-```bash
-git push origin refs/tags/v1.0.0
-gh release create v1.0.0 dist/v1.0.0/* --repo gustavosouto02/Gaspar --verify-tag --draft --generate-notes
-```
+Use o marcador na mensagem final do merge ou squash. A versão principal tem prioridade. O aviso nunca autoriza perda de dados. O build recusa alterações ou remoções de migrações presentes nas origens verificadas. Crie migrações novas para mudar o esquema.
 
-Confira no rascunho do GitHub se estão apenas o ZIP, os JSON e as assinaturas. Revise as notas e publique como versão estável mais recente. O cliente não recebe versões em rascunho ou pré-lançamento pelo botão de verificação.
+Cada Release inclui o pacote completo `gaspar-vX.Y.Z.zip`, o inventário `release.json`, o manifesto `manifest.json`, as duas assinaturas `.sig` e um ZIP incremental para cada uma das cinco versões estáveis anteriores disponíveis. O fluxo verifica os inventários anteriores, as assinaturas novas e os hashes dos pacotes. Preserve as Releases e seus anexos. Clientes mais antigos precisam passar por versões intermediárias compatíveis conforme a seção 7. A publicação por si só não altera as instalações dos clientes.
 
-### Versões posteriores
-
-Guarde os inventários assinados exatos das versões distribuídas. Se mudar de computador, recupere os dois arquivos de cada origem. Pule o download se já os tiver.
-
-```bash
-gh release download v1.0.0 --repo gustavosouto02/Gaspar --pattern 'release.*' --dir dist/v1.0.0
-```
-
-Depois de aprovar o novo commit e conferir a chave de assinatura, execute o exemplo.
-
-```bash
-git tag -a v1.1.0 -m "Gaspar 1.1.0"
-./build.sh v1.1.0 dist/v1.0.0
-```
-
-O diretório de saída deve ser novo. Para atender clientes que pularam versões, passe cada origem homologada ao build. Exemplo para uma versão de maior impacto, em outro commit já marcado com a tag correspondente.
-
-```bash
-GASPAR_BREAKING=1 ./build.sh v2.0.0 dist/v1.0.0 dist/v1.1.0
-```
-
-O build cria um pacote completo e um incremental para cada origem indicada. Uma mudança de versão principal também aciona o aviso de incompatibilidade. O build recusa a alteração ou retirada de migrações antigas. Mudanças novas devem ter arquivos de migração novos.
-
-Ensaie com cada versão de origem usando os arquivos locais da seção 7. Depois envie a tag e os anexos com o procedimento da primeira versão, ajustando a tag e a pasta. Nunca recicle uma tag já distribuída. Se a origem não for listada, o cliente deve passar por uma versão intermediária suportada ou aguardar uma nova Release que inclua sua origem.
+**Falhas.** Confira os logs em Actions. Corrija problemas de configuração e repita a execução original. Um commit já coberto pela última Release é ignorado. Se houver uma tag reservada ou um rascunho incompleto, confira o commit e os anexos antes de intervir. Nunca reutilize uma tag distribuída. Para erros de código, envie uma correção revisada. Para retomar somente a ponta atual, use **Actions → Gaspar • testar e publicar → Run workflow** na `main`. Essa opção também publica de verdade. Não a use como ensaio.
 
 ## 5. Instalar em um cliente novo
 
@@ -216,8 +193,8 @@ Teste a aplicação e os anexos antes de restabelecer acessos. O retorno manual 
 ## 10. Checklist antes da primeira entrega
 
 - [ ] Aprovar a versão de referência e conferir se o cliente usa ambiente compatível.
-- [ ] Gerar a chave privada real, registrar a pública fora da Release e testar a recuperação da chave.
+- [ ] Conferir o segredo do Actions, a chave pública e o backup da privada. Revisar permissões de escrita e proteção da main.
 - [ ] Ensaiar com uma cópia de homologação dos dados, incluindo anexos, permissões e integrações específicas.
 - [ ] Testar uma Release em homologação e verificar o download pelo painel, inclusive limites de rede e tempo.
 - [ ] Registrar duração da manutenção, espaço consumido, credenciais operacionais e responsável pela recuperação.
-- [ ] Somente então liberar a versão estável para os clientes.
+- [ ] Autorizar a instalação nos clientes após a homologação.

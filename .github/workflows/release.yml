@@ -1,0 +1,79 @@
+name: Gaspar • testar e publicar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Preserva pushes consecutivos. PRs não disputam a fila das publicações.
+concurrency:
+  group: gaspar-release-${{ github.ref }}
+  queue: max
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && !github.event.deleted)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.4'
+          extensions: intl, mbstring, pdo_mysql, pdo_sqlite, sodium, xml, zip
+          tools: composer:v2
+          coverage: none
+      - name: Testar regras de publicação
+        run: python3 .github/scripts/test_release.py
+      - name: Testar e empacotar cada commit da main ou o resultado do PR
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: bash .github/scripts/build.sh
+      - name: Simular a primeira assinatura com chave descartável
+        if: github.event_name == 'pull_request'
+        run: python3 .github/scripts/publish.py --preview
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name != 'pull_request'
+        with:
+          name: gaspar-build-${{ github.run_id }}
+          path: prepared/*.zip
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+          compression-level: 0
+
+  publish:
+    needs: build
+    if: github.repository == 'gustavosouto02/Gaspar' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: gaspar-build-${{ github.run_id }}
+          path: prepared
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.4'
+          extensions: sodium, zip
+          coverage: none
+      - name: Assinar e publicar os pacotes aprovados
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          GASPAR_SIGNING_KEY: ${{ secrets.GASPAR_SIGNING_KEY }}
+        run: python3 .github/scripts/publish.py

@@ -27,3 +27,5 @@ Thumbs.db
 /.managed*
 /dist/
 *.secret
+/prepared/
+/.github/scripts/__pycache__/
