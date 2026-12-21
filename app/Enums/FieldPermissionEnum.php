@@ -20,19 +20,6 @@ enum FieldPermissionEnum: string
     }
 
     /**
-     * Cor (token do Filament/Tailwind) para a célula da grade
-     */
-    public function color(): string
-    {
-        return match ($this) {
-            self::REQUIRED => 'danger',
-            self::OPTIONAL => 'success',
-            self::READONLY => 'warning',
-            self::HIDDEN => 'gray',
-        };
-    }
-
-    /**
      * Ranking de permissividade: maior = mais permissiva
      * (OPTIONAL > REQUIRED > READONLY > HIDDEN)
      */

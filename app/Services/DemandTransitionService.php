@@ -159,7 +159,7 @@ class DemandTransitionService
 
     /**
      * Ao voltar para uma situação já percorrida, descarta os valores que ela
-     * não enxerga (oculto para todos os papéis) e que foram gravados depois que
+     * não enxerga (ocultos na matriz) e que foram gravados depois que
      * a demanda saiu dela, ou seja, decisões das etapas seguintes que estão
      * sendo refeitas (ex.: "Aprovação" ao retornar para Licitando). Valores
      * que já existiam quando a demanda saiu da situação são preservados.

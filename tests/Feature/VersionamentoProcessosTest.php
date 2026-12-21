@@ -155,14 +155,12 @@ class VersionamentoProcessosTest extends TestCase
             'entity_id' => $this->v1->id,
             'custom_field_id' => $this->campoA->id,
             'process_status_id' => $new->id,
-            'process_role_id' => null,
             'permission' => FieldPermissionEnum::REQUIRED,
         ]);
         FieldPermission::create([
             'entity_id' => $this->v1->id,
             'custom_field_id' => $this->campoB->id,
             'process_status_id' => $new->id,
-            'process_role_id' => $this->papel->id,
             'permission' => FieldPermissionEnum::HIDDEN,
         ]);
     }
@@ -295,11 +293,11 @@ class VersionamentoProcessosTest extends TestCase
         $this->assertCount(1, TransitionRule::where('status_transition_id', $this->transicaoCondicional->id)->get(), 'A regra original continua na v1');
         $this->assertSame(2, TransitionRule::count());
 
-        // Permissões de campo, inclusive a genérica (sem papel)
+        // Permissões de campo (campo x situação)
         $permissoes = FieldPermission::where('entity_id', $v2->id)->get();
         $this->assertCount(2, $permissoes);
-        $this->assertSame(FieldPermissionEnum::REQUIRED, $permissoes->firstWhere('process_role_id', null)->permission);
-        $this->assertSame(FieldPermissionEnum::HIDDEN, $permissoes->firstWhere('process_role_id', $this->papel->id)->permission);
+        $this->assertSame(FieldPermissionEnum::REQUIRED, $permissoes->firstWhere('custom_field_id', $this->campoA->id)->permission);
+        $this->assertSame(FieldPermissionEnum::HIDDEN, $permissoes->firstWhere('custom_field_id', $this->campoB->id)->permission);
 
         // Membros
         $membros = ProcessMember::where('entity_id', $v2->id)->get();
@@ -439,7 +437,7 @@ class VersionamentoProcessosTest extends TestCase
             ->set('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::OPTIONAL->value);
         $this->assertSame(
             FieldPermissionEnum::OPTIONAL,
-            FieldPermission::where('entity_id', $this->v1->id)->where('custom_field_id', $this->campoA->id)->whereNull('process_role_id')->first()->permission
+            FieldPermission::where('entity_id', $this->v1->id)->where('custom_field_id', $this->campoA->id)->first()->permission
         );
 
         // Com demandas: a grade não grava e a tela avisa
@@ -452,7 +450,7 @@ class VersionamentoProcessosTest extends TestCase
             ->assertSet('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::OPTIONAL->value);
         $this->assertSame(
             FieldPermissionEnum::OPTIONAL,
-            FieldPermission::where('entity_id', $this->v1->id)->where('custom_field_id', $this->campoA->id)->whereNull('process_role_id')->first()->permission
+            FieldPermission::where('entity_id', $this->v1->id)->where('custom_field_id', $this->campoA->id)->first()->permission
         );
     }
 
@@ -1109,32 +1107,29 @@ class VersionamentoProcessosTest extends TestCase
 
         $this->assertSame(FieldPermissionEnum::HIDDEN, FieldPermission::where('entity_id', $this->v1->id)
             ->where('custom_field_id', $this->campoA->id)->where('process_status_id', $new->id)
-            ->whereNull('process_role_id')->first()->permission);
+            ->first()->permission);
     }
 
-    public function test_grade_de_permissoes_grava_por_papel_e_recusa_valor_ou_celula_invalidos(): void
+    public function test_grade_de_permissoes_grava_e_recusa_valor_ou_celula_invalidos(): void
     {
         $this->actingAs($this->admin);
         $new = ProcessStatus::findBySystemKey('new');
         $celula = 'matrix.'.$this->campoA->id.'.'.$new->id;
-        $papel = $this->papel;
-        $linha = fn (?string $role) => FieldPermission::where('entity_id', $this->v1->id)
+        $linha = fn () => FieldPermission::where('entity_id', $this->v1->id)
             ->where('custom_field_id', $this->campoA->id)->where('process_status_id', $new->id)
-            ->where('process_role_id', $role)->first();
+            ->first();
 
         $grade = Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1, 'pageClass' => EditCustomEntity::class])
-            ->set('roleId', $papel->id)
             ->set($celula, FieldPermissionEnum::OPTIONAL->value);
 
-        $this->assertSame(FieldPermissionEnum::OPTIONAL, $linha($papel->id)->permission);
-        $this->assertSame(FieldPermissionEnum::REQUIRED, $linha(null)->permission, 'A regra genérica não muda');
+        $this->assertSame(FieldPermissionEnum::OPTIONAL, $linha()->permission);
 
         // Valor fora do enum e célula de campo/situação alheios não gravam e voltam ao gravado
         $grade->set($celula, 'qualquer-coisa')->assertSet($celula, FieldPermissionEnum::OPTIONAL->value);
         $total = FieldPermission::count();
         $grade->set('matrix.'.\Illuminate\Support\Str::uuid().'.'.$new->id, FieldPermissionEnum::HIDDEN->value);
         $this->assertSame($total, FieldPermission::count(), 'Célula de campo alheio não grava');
-        $this->assertSame(FieldPermissionEnum::OPTIONAL, $linha($papel->id)->permission);
+        $this->assertSame(FieldPermissionEnum::OPTIONAL, $linha()->permission);
     }
 
     public function test_botao_de_editar_dados_do_processo_tem_rotulo_proprio(): void
@@ -1172,7 +1167,6 @@ class VersionamentoProcessosTest extends TestCase
         $permissao = fn () => FieldPermission::where('entity_id', $this->v1->id)
             ->where('custom_field_id', $this->campoA->id)
             ->where('process_status_id', $new->id)
-            ->whereNull('process_role_id')
             ->first()->permission;
 
         // A grade só monta para o ADMIN: o perfil muda depois de montada e o evento é forjado

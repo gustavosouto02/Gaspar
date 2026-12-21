@@ -10,8 +10,6 @@ use App\Filament\Resources\CustomEntityResource\RelationManagers\FieldPermission
 use App\Models\CustomEntity;
 use App\Models\CustomField;
 use App\Models\FieldPermission;
-use App\Models\ProcessMember;
-use App\Models\ProcessRole;
 use App\Models\ProcessStatus;
 use App\Models\User;
 use App\Services\FieldPermissionResolver;
@@ -45,22 +43,12 @@ class FieldPermissionResolverTest extends TestCase
         $this->user = User::factory()->create(['user_role' => UserRoleEnum::EXECUTOR]);
     }
 
-    private function addUserToRole(ProcessRole $role): void
-    {
-        ProcessMember::create([
-            'entity_id' => $this->entity->id,
-            'user_id' => $this->user->id,
-            'process_role_id' => $role->id,
-        ]);
-    }
-
-    private function permission(?string $roleId, FieldPermissionEnum $permission): void
+    private function permission(FieldPermissionEnum $permission): void
     {
         FieldPermission::create([
             'entity_id' => $this->entity->id,
             'custom_field_id' => $this->field->id,
             'process_status_id' => $this->status->id,
-            'process_role_id' => $roleId,
             'permission' => $permission,
         ]);
     }
@@ -70,39 +58,11 @@ class FieldPermissionResolverTest extends TestCase
         return $this->resolver->resolve($this->entity, $this->status, $this->user)[$this->field->id];
     }
 
-    public function test_role_row_beats_generic_row(): void
+    public function test_configured_permission_is_resolved_for_field_and_status(): void
     {
-        $role = ProcessRole::factory()->create();
-        $this->addUserToRole($role);
+        $this->permission(FieldPermissionEnum::HIDDEN);
 
-        $this->permission(null, FieldPermissionEnum::OPTIONAL);
-        $this->permission($role->id, FieldPermissionEnum::HIDDEN);
-
-        // A linha do papel vence mesmo sendo menos permissiva que a genérica
         $this->assertSame(FieldPermissionEnum::HIDDEN, $this->resolved());
-    }
-
-    public function test_user_with_multiple_roles_gets_most_permissive(): void
-    {
-        $roleA = ProcessRole::factory()->create();
-        $roleB = ProcessRole::factory()->create();
-        $this->addUserToRole($roleA);
-        $this->addUserToRole($roleB);
-
-        $this->permission($roleA->id, FieldPermissionEnum::HIDDEN);
-        $this->permission($roleB->id, FieldPermissionEnum::READONLY);
-
-        $this->assertSame(FieldPermissionEnum::READONLY, $this->resolved());
-    }
-
-    public function test_role_row_of_other_role_is_ignored(): void
-    {
-        $otherRole = ProcessRole::factory()->create();
-        $this->permission($otherRole->id, FieldPermissionEnum::HIDDEN);
-        $this->permission(null, FieldPermissionEnum::READONLY);
-
-        // Usuário não tem o papel: vale a genérica
-        $this->assertSame(FieldPermissionEnum::READONLY, $this->resolved());
     }
 
     public function test_fallback_defaults_to_readonly(): void
@@ -126,7 +86,7 @@ class FieldPermissionResolverTest extends TestCase
     public function test_configured_row_beats_final_status_default(): void
     {
         $this->status = ProcessStatus::findBySystemKey('closed');
-        $this->permission(null, FieldPermissionEnum::OPTIONAL);
+        $this->permission(FieldPermissionEnum::OPTIONAL);
 
         $this->assertSame(FieldPermissionEnum::OPTIONAL, $this->resolved());
     }
@@ -135,7 +95,7 @@ class FieldPermissionResolverTest extends TestCase
     {
         $this->user = User::factory()->create(['user_role' => UserRoleEnum::ADMIN]);
 
-        $this->permission(null, FieldPermissionEnum::HIDDEN);
+        $this->permission(FieldPermissionEnum::HIDDEN);
 
         // ADMIN nunca fica bloqueado pela matriz
         $this->assertSame(FieldPermissionEnum::OPTIONAL, $this->resolved());
@@ -145,12 +105,12 @@ class FieldPermissionResolverTest extends TestCase
     {
         $this->user = User::factory()->create(['user_role' => UserRoleEnum::ADMIN]);
 
-        $this->permission(null, FieldPermissionEnum::REQUIRED);
+        $this->permission(FieldPermissionEnum::REQUIRED);
 
         $this->assertSame(FieldPermissionEnum::OPTIONAL, $this->resolved());
     }
 
-    public function test_field_permissions_tab_defaults_to_readonly_without_padrao_option(): void
+    public function test_field_permissions_tab_defaults_to_readonly_without_role_selector_or_padrao_option(): void
     {
         $admin = User::factory()->create(['user_role' => UserRoleEnum::ADMIN, 'is_active' => true]);
         $this->entity->processStatuses()->attach($this->status->id, ['display_order' => 1]);
@@ -162,6 +122,8 @@ class FieldPermissionResolverTest extends TestCase
             'pageClass' => EditCustomEntity::class,
         ])
             ->assertSuccessful()
+            ->assertDontSeeHtml('id="role-selector"')
+            ->assertDontSee('Todos os papéis')
             ->assertDontSeeHtml('<option value="">Padrão</option>')
             ->assertSet("matrix.{$this->field->id}.{$this->status->id}", FieldPermissionEnum::READONLY->value)
             // Cada alteração da célula já é gravada, sem botão de salvar
@@ -171,7 +133,6 @@ class FieldPermissionResolverTest extends TestCase
             'entity_id' => $this->entity->id,
             'custom_field_id' => $this->field->id,
             'process_status_id' => $this->status->id,
-            'process_role_id' => null,
             'permission' => FieldPermissionEnum::REQUIRED->value,
         ]);
     }

@@ -18,7 +18,6 @@ class FieldPermission extends Model
         'entity_id',
         'custom_field_id',
         'process_status_id',
-        'process_role_id',
         'permission',
     ];
 
@@ -47,11 +46,5 @@ class FieldPermission extends Model
     public function processStatus(): BelongsTo
     {
         return $this->belongsTo(ProcessStatus::class, 'process_status_id');
-    }
-
-    /** Papel do processo (null = regra genérica, todos os papéis) */
-    public function processRole(): BelongsTo
-    {
-        return $this->belongsTo(ProcessRole::class, 'process_role_id');
     }
 }
