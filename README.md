@@ -70,7 +70,7 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 
 Para executar o projeto localmente ou em servidor:
 
-- **PHP** >= 8.2 (Recomendado **PHP 8.3**)
+- **PHP** 8.3, 8.4 ou 8.5 (testado em 8.4)
 - **Extensões PHP obrigatórias**:
   - `pdo_mysql`, `mbstring`, `openssl`, `curl`, `json`, `fileinfo`, `xml`, `zip`
 - **Composer** >= 2.5
@@ -148,14 +148,9 @@ No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretório
 > Ou teste para um destinatário específico: `https://seusite.com.br/test-email?to=seuemail@dominio.com`
 > A tela informará imediatamente o resultado do teste ou o diagnóstico exato de erro caso o provedor rejeite a conexão.
 
-#### 6. Como Atualizar o Sistema em Produção
-Sempre que fizer novas alterações no código ou criar novas migrations:
-1. Gere um novo `gaspar.zip` com `./build.sh` e extraia no servidor sobrescrevendo os arquivos (o arquivo `.env` existente não será apagado).
-2. Acesse pelo navegador a URL especial de atualização:
-   ```
-   https://seu-dominio.com.br/update-system
-   ```
-   Essa rota limpa os caches (`optimize:clear`) e roda as novas migrações de banco de dados (`migrate --force`) de forma automática, sem exigir terminal!
+#### 6. Atualizações por versão
+
+Siga o [guia do atualizador](docs/atualizacoes.md) para instalação assinada, adoção de bases existentes e recuperação. O administrador usa **Administração → Atualizações** após o preparo. A rota antiga de atualização direta retorna 410. Nunca extraia o ZIP sobre a instalação ativa.
 
 ---
 
