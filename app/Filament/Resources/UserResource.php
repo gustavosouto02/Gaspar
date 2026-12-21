@@ -52,6 +52,12 @@ class UserResource extends Resource
                     ->label('Data de criação')
                     ->content(fn ($record) => $record?->created_at ? $record->created_at->format('d/m/Y') : '-'),
 
+                Placeholder::make('created_by_placeholder')
+                    ->label('Criado por')
+                    ->content(fn ($record) => $record?->creatorName() ?? 'Sistema')
+                    ->visible(fn ($record) => $record !== null)
+                    ->columnSpanFull(),
+
                 TextInput::make('name')
                     ->label('Nome')
                     ->required()
@@ -143,6 +149,12 @@ class UserResource extends Resource
                 IconColumn::make('is_active')
                     ->label('Ativo')
                     ->boolean(),
+
+                TextColumn::make('creator.name')
+                    ->label('Criado por')
+                    ->placeholder('Sistema')
+                    ->searchable()
+                    ->sortable(),
 
                 TextColumn::make('created_at')
                     ->label('Criado em')

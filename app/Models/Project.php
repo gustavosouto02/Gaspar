@@ -2,11 +2,12 @@
 
 namespace App\Models;
 
-use App\Enums\ProjectStatusEnum;
-use App\Enums\SatisfactionRatingEnum;
+use App\Concerns\HasCreator;
 use App\Concerns\HasCustomFields;
 use App\Concerns\HasSequentialCode;
 use App\Concerns\LogsActivity;
+use App\Enums\ProjectStatusEnum;
+use App\Enums\SatisfactionRatingEnum;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -18,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 
 class Project extends Model
 {
-    use HasCustomFields, HasFactory, HasSequentialCode, HasUuids, LogsActivity;
+    use HasCreator, HasCustomFields, HasFactory, HasSequentialCode, HasUuids, LogsActivity;
 
     protected string $sequentialCodePrefix = 'PRJ';
 

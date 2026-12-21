@@ -2,18 +2,19 @@
 
 namespace App\Models;
 
+use App\Concerns\HasCreator;
 use App\Concerns\HasSequentialCode;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class CustomRecordType extends Model
 {
-    use HasFactory, HasSequentialCode, HasUuids;
+    use HasCreator, HasFactory, HasSequentialCode, HasUuids;
 
     protected string $sequentialCodePrefix = 'TPC';
 

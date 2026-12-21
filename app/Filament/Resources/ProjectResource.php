@@ -50,6 +50,11 @@ class ProjectResource extends Resource
                                             ->label('Data de criação:')
                                             ->content(fn ($record) => $record ? $record->created_at->format('d/m/Y') : '-'),
 
+                                        Forms\Components\Placeholder::make('created_by_placeholder')
+                                            ->label('Criado por:')
+                                            ->content(fn ($record) => $record?->creatorName() ?? 'Sistema')
+                                            ->visible(fn ($record) => $record !== null),
+
                                         Forms\Components\Select::make('status')
                                             ->label('Situação:')
                                             ->options(ProjectStatusEnum::options())
@@ -231,6 +236,11 @@ class ProjectResource extends Resource
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Ativo')
                     ->boolean(),
+                Tables\Columns\TextColumn::make('creator.name')
+                    ->label('Criado por')
+                    ->placeholder('Sistema')
+                    ->searchable()
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('created_at')
                     ->dateTime()
                     ->sortable()
