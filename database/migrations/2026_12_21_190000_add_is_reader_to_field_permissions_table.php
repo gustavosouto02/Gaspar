@@ -16,7 +16,7 @@ return new class extends Migration
 
             // Cria o novo índice único antes de remover o antigo (garante índice para a FK de entity_id no MySQL)
             $table->unique(
-                ['entity_id', 'custom_field_id', 'process_status_id', 'is_reader'],
+                ['entity_id', 'custom_field_id', 'process_status_id', 'is_reader', 'in_matrix'],
                 'field_perms_entity_field_status_reader_unique'
             );
         });
@@ -28,13 +28,13 @@ return new class extends Migration
 
     public function down(): void
     {
-        DB::table('field_permissions')
-            ->where('is_reader', true)
-            ->delete();
+        if (DB::table('field_permissions')->where('is_reader', true)->exists()) {
+            throw new RuntimeException('Existem permissões de leitores. Reversão interrompida para preservar os dados.');
+        }
 
         Schema::table('field_permissions', function (Blueprint $table) {
             $table->unique(
-                ['entity_id', 'custom_field_id', 'process_status_id'],
+                ['entity_id', 'custom_field_id', 'process_status_id', 'in_matrix'],
                 'field_perms_entity_field_status_unique'
             );
         });
