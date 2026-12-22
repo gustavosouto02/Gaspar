@@ -8,7 +8,6 @@ use App\Filament\Resources\Concerns\SwitchesSystematizationMode;
 use App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity;
 use App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity;
 use App\Models\FieldPermission;
-use App\Models\ProcessRole;
 use App\Services\ProcessVersioningService;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -27,11 +26,6 @@ class FieldPermissionsRelationManager extends RelationManager
     protected static ?string $title = 'Permissões de Campos';
 
     protected static string $view = 'filament.resources.custom-entity-resource.relation-managers.field-permissions';
-
-    /**
-     * Papel selecionado no topo (null = "Todos os papéis", a linha genérica)
-     */
-    public ?string $roleId = null;
 
     /**
      * matrix[custom_field_id][process_status_id] = permission (default: READONLY)
@@ -83,16 +77,6 @@ class FieldPermissionsRelationManager extends RelationManager
         return app(ProcessVersioningService::class)->lockedMessage($this->getOwnerRecord());
     }
 
-    /**
-     * Trocar o papel recarrega a grade daquele papel
-     */
-    public function updatedRoleId($value): void
-    {
-        $this->roleId = $value === '' ? null : $value;
-
-        $this->loadMatrix();
-    }
-
     /** Cada alteração já está gravada: a grade só volta a refletir o banco ao trocar de modo */
     protected function afterSystematizationModeChange(): void
     {
@@ -111,11 +95,6 @@ class FieldPermissionsRelationManager extends RelationManager
         return $this->getOwnerRecord()->processStatuses()->withoutConditional()->get();
     }
 
-    public function getRolesProperty()
-    {
-        return ProcessRole::orderBy('name')->pluck('name', 'id');
-    }
-
     public function getPermissionOptionsProperty(): array
     {
         return FieldPermissionEnum::options();
@@ -127,19 +106,13 @@ class FieldPermissionsRelationManager extends RelationManager
     }
 
     /**
-     * A grade como está gravada, para o papel selecionado
+     * A grade como está gravada no banco (campo x situação)
      *
      * @return array<string, array<string, string>>
      */
     protected function storedMatrix(): array
     {
-        $rows = FieldPermission::where('entity_id', $this->getOwnerRecord()->id)
-            ->when(
-                $this->roleId,
-                fn ($q) => $q->where('process_role_id', $this->roleId),
-                fn ($q) => $q->whereNull('process_role_id'),
-            )
-            ->get();
+        $rows = FieldPermission::where('entity_id', $this->getOwnerRecord()->id)->get();
 
         $matrix = [];
 
@@ -158,7 +131,7 @@ class FieldPermissionsRelationManager extends RelationManager
     }
 
     /**
-     * Grava a célula assim que ela muda, para o papel selecionado. $key é "campo.situação".
+     * Grava a célula assim que ela muda. $key é "campo.situação".
      * A grade chega do navegador: quem pode gravar, a trava da versão e o pertencimento do
      * campo, da situação e do valor são conferidos aqui, e uma célula recusada volta ao gravado.
      */
@@ -195,7 +168,6 @@ class FieldPermissionsRelationManager extends RelationManager
                 'entity_id' => $this->getOwnerRecord()->id,
                 'custom_field_id' => $fieldId,
                 'process_status_id' => $statusId,
-                'process_role_id' => $this->roleId,
             ],
             ['permission' => $permission->value]
         );

@@ -216,7 +216,6 @@ class LookupFieldTest extends TestCase
             'entity_id' => $processo->id,
             'custom_field_id' => $campo->id,
             'process_status_id' => $situacao->id,
-            'process_role_id' => null,
             'permission' => FieldPermissionEnum::OPTIONAL,
         ]);
 
@@ -271,7 +270,6 @@ class LookupFieldTest extends TestCase
             'entity_id' => $processo->id,
             'custom_field_id' => $campo->id,
             'process_status_id' => $situacao->id,
-            'process_role_id' => null,
             'permission' => FieldPermissionEnum::OPTIONAL,
         ]);
 

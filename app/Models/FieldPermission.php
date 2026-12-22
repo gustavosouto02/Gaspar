@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Concerns\LogsActivity;
 use App\Enums\FieldPermissionEnum;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,11 +15,17 @@ class FieldPermission extends Model
 {
     use HasFactory, HasUuids, LogsActivity;
 
+    protected static function booted(): void
+    {
+        static::addGlobalScope('matrix', fn (Builder $query) => $query
+            ->where('field_permissions.in_matrix', true)
+            ->whereNull('field_permissions.process_role_id'));
+    }
+
     protected $fillable = [
         'entity_id',
         'custom_field_id',
         'process_status_id',
-        'process_role_id',
         'permission',
     ];
 
@@ -47,11 +54,5 @@ class FieldPermission extends Model
     public function processStatus(): BelongsTo
     {
         return $this->belongsTo(ProcessStatus::class, 'process_status_id');
-    }
-
-    /** Papel do processo (null = regra genérica, todos os papéis) */
-    public function processRole(): BelongsTo
-    {
-        return $this->belongsTo(ProcessRole::class, 'process_role_id');
     }
 }

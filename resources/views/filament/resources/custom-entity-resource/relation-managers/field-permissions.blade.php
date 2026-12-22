@@ -21,30 +21,15 @@
                 </div>
             @endif
 
-            <div class="max-w-md">
-                <label for="role-selector" class="fi-fo-field-wrp-label inline-flex items-center gap-x-3 text-sm font-medium">
-                    Papel
-                </label>
-                <select
-                    id="role-selector"
-                    wire:model.live="roleId"
-                    class="fi-select-input block w-full rounded-lg border-gray-300 shadow-sm text-sm dark:bg-gray-900 dark:border-gray-700 dark:text-white"
-                >
-                    <option value="">Todos os papéis (regra genérica)</option>
-                    @foreach ($this->roles as $roleId => $roleName)
-                        <option value="{{ $roleId }}">{{ $roleName }}</option>
-                    @endforeach
-                </select>
-                <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    A linha do papel vence a regra genérica. Por padrão, os campos iniciam como "Somente leitura".
-                </p>
-            </div>
-
             @if ($this->fields->isEmpty())
                 <p class="text-sm text-gray-500 dark:text-gray-400">
                     Este processo não possui campos customizados configurados.
                 </p>
             @else
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                    Por padrão, os campos iniciam como "Somente leitura".
+                </p>
+
                 <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
                     <table class="w-full text-sm">
                         <thead class="bg-gray-50 dark:bg-gray-800">

@@ -384,7 +384,6 @@ class AquiProcessSeeder extends Seeder
                 'entity_id' => $processo->id,
                 'custom_field_id' => $camposMapeados[$chave]->id,
                 'process_status_id' => $statusId,
-                'process_role_id' => null,
                 'permission' => $permissao,
             ]);
         }
