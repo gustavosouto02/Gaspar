@@ -121,7 +121,5 @@
         </div>
     @endif
 
-    @if (auth()->user()?->user_role === \App\Enums\UserRoleEnum::ADMIN)
-        @livewire(\App\Livewire\ProcessDemandsKanban::class, ['entityId' => $record->getKey()], key('process-demands-kanban-'.$record->getKey()))
-    @endif
+    @livewire(\App\Livewire\ProcessDemandsKanban::class, ['entityId' => $record->getKey()], key('process-demands-kanban-'.$record->getKey()))
 </x-filament-panels::page>
