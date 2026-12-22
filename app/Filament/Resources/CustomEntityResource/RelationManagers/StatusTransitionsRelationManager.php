@@ -11,6 +11,7 @@ use App\Models\ProcessMember;
 use App\Models\ProcessRole;
 use App\Models\ProcessStatus;
 use App\Models\StatusTransition;
+use App\Services\DemandRuleFields;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
@@ -34,18 +35,29 @@ class StatusTransitionsRelationManager extends RelationManager
     protected static ?string $pluralModelLabel = 'Transições';
 
     /**
-     * Id da situação Condicional (gateway), cacheado por request
+     * Id da situação Condicional (gateway), cacheado por instância
      */
-    private static ?string $conditionalStatusId = null;
+    private ?string $conditionalStatusId = null;
 
-    private static function conditionalStatusId(): ?string
+    private function conditionalStatusId(): ?string
     {
-        return self::$conditionalStatusId ??= ProcessStatus::findBySystemKey('conditional')?->id;
+        return $this->conditionalStatusId ??= ProcessStatus::findBySystemKey('conditional')?->id;
     }
 
     private function isConditionalStatusId(?string $statusId): bool
     {
-        return $statusId !== null && $statusId === self::conditionalStatusId();
+        return $statusId !== null && $statusId === $this->conditionalStatusId();
+    }
+
+    private function resolveConditionFieldType(?string $fieldId): ?FieldTypeEnum
+    {
+        if (! $fieldId) {
+            return null;
+        }
+
+        return DemandRuleFields::isNative($fieldId)
+            ? (DemandRuleFields::FIELDS[$fieldId]['type'] ?? null)
+            : CustomField::find($fieldId)?->field_type;
     }
 
     public function form(Form $form): Form
@@ -156,21 +168,35 @@ class StatusTransitionsRelationManager extends RelationManager
                                             continue;
                                         }
                                         $val = $item['value'] ?? null;
+                                        $type = $this->resolveConditionFieldType($item['field_id'] ?? null);
+
+                                        $item['value_number'] = null;
+                                        $item['value_date'] = null;
+                                        $item['value_choice'] = null;
+                                        $item['value_text'] = null;
+                                        $item['value_list'] = [];
+                                        $item['value_min_number'] = null;
+                                        $item['value_max_number'] = null;
+                                        $item['value_min_date'] = null;
+                                        $item['value_max_date'] = null;
+
                                         if (is_array($val) && (isset($val['min']) || isset($val['max']) || array_key_exists('min', $val))) {
-                                            $item['value_min'] = $val['min'] ?? null;
-                                            $item['value_max'] = $val['max'] ?? null;
-                                            $item['value_single'] = null;
-                                            $item['value_list'] = [];
+                                            if ($type === FieldTypeEnum::DATE) {
+                                                $item['value_min_date'] = $val['min'] ?? null;
+                                                $item['value_max_date'] = $val['max'] ?? null;
+                                            } else {
+                                                $item['value_min_number'] = $val['min'] ?? null;
+                                                $item['value_max_number'] = $val['max'] ?? null;
+                                            }
                                         } elseif (is_array($val)) {
                                             $item['value_list'] = $val;
-                                            $item['value_single'] = null;
-                                            $item['value_min'] = null;
-                                            $item['value_max'] = null;
-                                        } else {
-                                            $item['value_single'] = $val;
-                                            $item['value_list'] = [];
-                                            $item['value_min'] = null;
-                                            $item['value_max'] = null;
+                                        } elseif ($val !== null) {
+                                            match ($type) {
+                                                FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY => $item['value_number'] = $val,
+                                                FieldTypeEnum::DATE => $item['value_date'] = $val,
+                                                FieldTypeEnum::SELECT, FieldTypeEnum::RADIO => $item['value_choice'] = $val,
+                                                default => $item['value_text'] = $val,
+                                            };
                                         }
                                         $hydrated[$key] = $item;
                                     }
@@ -190,18 +216,32 @@ class StatusTransitionsRelationManager extends RelationManager
 
                                         if ($kind === 'range') {
                                             $item['value'] = [
-                                                'min' => $item['value_min'] ?? null,
-                                                'max' => $item['value_max'] ?? null,
+                                                'min' => $item['value_min_number'] ?? $item['value_min_date'] ?? null,
+                                                'max' => $item['value_max_number'] ?? $item['value_max_date'] ?? null,
                                             ];
                                         } elseif ($kind === 'list') {
                                             $item['value'] = $item['value_list'] ?? [];
                                         } elseif ($kind === 'none') {
                                             $item['value'] = null;
                                         } else {
-                                            $item['value'] = $item['value_single'] ?? null;
+                                            $item['value'] = $item['value_number']
+                                                ?? $item['value_date']
+                                                ?? $item['value_choice']
+                                                ?? $item['value_text']
+                                                ?? null;
                                         }
 
-                                        unset($item['value_single'], $item['value_list'], $item['value_min'], $item['value_max']);
+                                        unset(
+                                            $item['value_number'],
+                                            $item['value_date'],
+                                            $item['value_choice'],
+                                            $item['value_text'],
+                                            $item['value_list'],
+                                            $item['value_min_number'],
+                                            $item['value_max_number'],
+                                            $item['value_min_date'],
+                                            $item['value_max_date'],
+                                        );
                                         $clean[$key] = $item;
                                     }
 
@@ -231,13 +271,24 @@ class StatusTransitionsRelationManager extends RelationManager
      */
     private function conditionSchema($entity): array
     {
-        $fieldOptions = fn () => $entity->fields()->where('custom_fields.field_type', '!=', FieldTypeEnum::COMBO->value)->pluck('custom_fields.name', 'custom_fields.id')->toArray();
+        $fieldOptions = function () use ($entity): array {
+            $groups = [
+                'Campos da Demanda' => DemandRuleFields::selectOptions(),
+            ];
 
-        $fieldType = function (Get $get): ?FieldTypeEnum {
-            $fieldId = $get('field_id');
+            $customFields = $entity->fields()
+                ->where('custom_fields.field_type', '!=', FieldTypeEnum::COMBO->value)
+                ->pluck('custom_fields.name', 'custom_fields.id')
+                ->toArray();
 
-            return $fieldId ? CustomField::find($fieldId)?->field_type : null;
+            if (! empty($customFields)) {
+                $groups['Campos do Processo'] = $customFields;
+            }
+
+            return $groups;
         };
+
+        $fieldType = fn (Get $get): ?FieldTypeEnum => $this->resolveConditionFieldType($get('field_id'));
 
         $valueKind = function (Get $get): ?string {
             $operator = $get('operator');
@@ -247,43 +298,65 @@ class StatusTransitionsRelationManager extends RelationManager
 
         $choiceOptions = function (Get $get): array {
             $fieldId = $get('field_id');
-            $options = $fieldId ? (CustomField::find($fieldId)?->options_json ?? []) : [];
+            if (! $fieldId) {
+                return [];
+            }
+
+            if (DemandRuleFields::isNative($fieldId)) {
+                return DemandRuleFields::choiceOptions($fieldId);
+            }
+
+            $options = CustomField::find($fieldId)?->options_json ?? [];
 
             return array_combine($options, $options) ?: [];
+        };
+
+        $clearValues = function (Set $set): void {
+            $set('value_number', null);
+            $set('value_date', null);
+            $set('value_choice', null);
+            $set('value_text', null);
+            $set('value_list', null);
+            $set('value_min_number', null);
+            $set('value_max_number', null);
+            $set('value_min_date', null);
+            $set('value_max_date', null);
         };
 
         return [
             Forms\Components\Select::make('field_id')
                 ->label('Campo')
                 ->options($fieldOptions)
+                ->searchable()
                 ->required()
                 ->live()
-                ->afterStateUpdated(function (Set $set) {
+                ->afterStateUpdated(function (Set $set) use ($clearValues) {
                     $set('operator', null);
-                    $set('value_single', null);
-                    $set('value_list', null);
-                    $set('value_min', null);
-                    $set('value_max', null);
+                    $clearValues($set);
                 }),
 
             Forms\Components\Select::make('operator')
                 ->label('Operador')
                 ->options(function (Get $get) use ($fieldType) {
+                    $fieldId = $get('field_id');
+                    if (! $fieldId) {
+                        return [];
+                    }
+
+                    if (DemandRuleFields::isNative($fieldId)) {
+                        return DemandRuleFields::operatorOptions($fieldId);
+                    }
+
                     $type = $fieldType($get);
 
                     return $type ? RuleOperatorEnum::optionsForFieldType($type) : [];
                 })
                 ->required()
                 ->live()
-                ->afterStateUpdated(function (Set $set) {
-                    $set('value_single', null);
-                    $set('value_list', null);
-                    $set('value_min', null);
-                    $set('value_max', null);
-                }),
+                ->afterStateUpdated(fn (Set $set) => $clearValues($set)),
 
             // Valor único: número / moeda
-            Forms\Components\TextInput::make('value_single')
+            Forms\Components\TextInput::make('value_number')
                 ->label('Valor')
                 ->numeric()
                 ->prefix(fn (Get $get) => $fieldType($get) === FieldTypeEnum::CURRENCY ? 'R$' : null)
@@ -291,20 +364,21 @@ class StatusTransitionsRelationManager extends RelationManager
                 ->required(fn (Get $get) => $valueKind($get) === 'single' && in_array($fieldType($get), [FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY], true)),
 
             // Valor único: data
-            Forms\Components\DatePicker::make('value_single')
+            Forms\Components\DatePicker::make('value_date')
                 ->label('Valor')
                 ->visible(fn (Get $get) => $valueKind($get) === 'single' && $fieldType($get) === FieldTypeEnum::DATE)
                 ->required(fn (Get $get) => $valueKind($get) === 'single' && $fieldType($get) === FieldTypeEnum::DATE),
 
             // Valor único: opção do campo (SELECT/RADIO)
-            Forms\Components\Select::make('value_single')
+            Forms\Components\Select::make('value_choice')
                 ->label('Valor')
                 ->options($choiceOptions)
+                ->searchable()
                 ->visible(fn (Get $get) => $valueKind($get) === 'single' && in_array($fieldType($get), [FieldTypeEnum::SELECT, FieldTypeEnum::RADIO], true))
                 ->required(fn (Get $get) => $valueKind($get) === 'single' && in_array($fieldType($get), [FieldTypeEnum::SELECT, FieldTypeEnum::RADIO], true)),
 
             // Valor único: texto (TEXT, TEXTAREA, EMAIL)
-            Forms\Components\TextInput::make('value_single')
+            Forms\Components\TextInput::make('value_text')
                 ->label('Valor')
                 ->visible(fn (Get $get) => $valueKind($get) === 'single' && in_array($fieldType($get), [FieldTypeEnum::TEXT, FieldTypeEnum::TEXTAREA, FieldTypeEnum::EMAIL], true))
                 ->required(fn (Get $get) => $valueKind($get) === 'single' && in_array($fieldType($get), [FieldTypeEnum::TEXT, FieldTypeEnum::TEXTAREA, FieldTypeEnum::EMAIL], true)),
@@ -313,18 +387,19 @@ class StatusTransitionsRelationManager extends RelationManager
             Forms\Components\Select::make('value_list')
                 ->label('Valores')
                 ->options($choiceOptions)
+                ->searchable()
                 ->multiple()
                 ->visible(fn (Get $get) => $valueKind($get) === 'list')
                 ->required(fn (Get $get) => $valueKind($get) === 'list'),
 
             // Intervalo "entre": número / moeda
-            Forms\Components\TextInput::make('value_min')
+            Forms\Components\TextInput::make('value_min_number')
                 ->label('De')
                 ->numeric()
                 ->prefix(fn (Get $get) => $fieldType($get) === FieldTypeEnum::CURRENCY ? 'R$' : null)
                 ->visible(fn (Get $get) => $valueKind($get) === 'range' && in_array($fieldType($get), [FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY], true))
                 ->required(fn (Get $get) => $valueKind($get) === 'range' && in_array($fieldType($get), [FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY], true)),
-            Forms\Components\TextInput::make('value_max')
+            Forms\Components\TextInput::make('value_max_number')
                 ->label('Até')
                 ->numeric()
                 ->prefix(fn (Get $get) => $fieldType($get) === FieldTypeEnum::CURRENCY ? 'R$' : null)
@@ -332,11 +407,11 @@ class StatusTransitionsRelationManager extends RelationManager
                 ->required(fn (Get $get) => $valueKind($get) === 'range' && in_array($fieldType($get), [FieldTypeEnum::NUMBER, FieldTypeEnum::CURRENCY], true)),
 
             // Intervalo "entre": data
-            Forms\Components\DatePicker::make('value_min')
+            Forms\Components\DatePicker::make('value_min_date')
                 ->label('De')
                 ->visible(fn (Get $get) => $valueKind($get) === 'range' && $fieldType($get) === FieldTypeEnum::DATE)
                 ->required(fn (Get $get) => $valueKind($get) === 'range' && $fieldType($get) === FieldTypeEnum::DATE),
-            Forms\Components\DatePicker::make('value_max')
+            Forms\Components\DatePicker::make('value_max_date')
                 ->label('Até')
                 ->visible(fn (Get $get) => $valueKind($get) === 'range' && $fieldType($get) === FieldTypeEnum::DATE)
                 ->required(fn (Get $get) => $valueKind($get) === 'range' && $fieldType($get) === FieldTypeEnum::DATE),
@@ -356,18 +431,31 @@ class StatusTransitionsRelationManager extends RelationManager
                 return 'Nova regra';
             }
 
-            $fieldName = CustomField::find($first['field_id'])?->name ?? '?';
+            $fieldId = $first['field_id'];
+            $fieldName = DemandRuleFields::isNative($fieldId)
+                ? (DemandRuleFields::FIELDS[$fieldId]['label'] ?? '?')
+                : (CustomField::find($fieldId)?->name ?? '?');
             $operator = RuleOperatorEnum::tryFrom($first['operator']);
-            $value = $first['value'] ?? $first['value_single'] ?? null;
+            $rawValue = $first['value']
+                ?? $first['value_number']
+                ?? $first['value_date']
+                ?? $first['value_choice']
+                ?? $first['value_text']
+                ?? null;
 
-            if ($value === null && (isset($first['value_min']) || isset($first['value_max']))) {
-                $value = sprintf('%s e %s', $first['value_min'] ?? '?', $first['value_max'] ?? '?');
-            } elseif ($value === null && ! empty($first['value_list'])) {
-                $value = implode(', ', $first['value_list']);
-            } elseif (is_array($value)) {
-                $value = isset($value['min']) || isset($value['max'])
-                    ? sprintf('%s e %s', $value['min'] ?? '?', $value['max'] ?? '?')
-                    : implode(', ', $value);
+            $min = $first['value_min_number'] ?? $first['value_min_date'] ?? null;
+            $max = $first['value_max_number'] ?? $first['value_max_date'] ?? null;
+
+            if ($rawValue === null && ($min !== null || $max !== null)) {
+                $value = sprintf('%s e %s', $min ?? '?', $max ?? '?');
+            } elseif ($rawValue === null && ! empty($first['value_list'])) {
+                $value = DemandRuleFields::formatValue($fieldId, $first['value_list']);
+            } elseif (is_array($rawValue)) {
+                $value = isset($rawValue['min']) || isset($rawValue['max'])
+                    ? sprintf('%s e %s', $rawValue['min'] ?? '?', $rawValue['max'] ?? '?')
+                    : DemandRuleFields::formatValue($fieldId, $rawValue);
+            } else {
+                $value = $rawValue !== null ? DemandRuleFields::formatValue($fieldId, $rawValue) : null;
             }
 
             $summary = trim(sprintf('Se %s %s %s', $fieldName, $operator?->symbol() ?? '?', $value ?? ''));
