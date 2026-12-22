@@ -372,7 +372,12 @@ class DemandResource extends Resource
         $permissions = null;
 
         if ($statusRecord && $user) {
-            $permissions = app(FieldPermissionResolver::class)->resolve($entity, $statusRecord, $user);
+            $permissions = app(FieldPermissionResolver::class)->resolve(
+                $entity,
+                $statusRecord,
+                $user,
+                $record ?? new Demand(['requested_by' => $user->id]),
+            );
         }
 
         $fieldFactory = app(CustomFieldComponentFactory::class);
@@ -447,7 +452,7 @@ class DemandResource extends Resource
         }
 
         $permissions = $status && $user
-            ? app(FieldPermissionResolver::class)->resolveFor($entity, $status, $user, $values->pluck('customField')->unique('id'))
+            ? app(FieldPermissionResolver::class)->resolveFor($entity, $status, $user, $values->pluck('customField')->unique('id'), $record)
             : [];
         $money = app(MoneyFieldVisibility::class);
 
@@ -474,7 +479,7 @@ class DemandResource extends Resource
         $status = $demand->processStatus;
         $hidden = $status && $user
             ? array_keys(array_filter(
-                app(FieldPermissionResolver::class)->resolveFor($entity, $status, $user, $fields),
+                app(FieldPermissionResolver::class)->resolveFor($entity, $status, $user, $fields, $demand),
                 fn (FieldPermissionEnum $permission) => $permission === FieldPermissionEnum::HIDDEN
             ))
             : [];

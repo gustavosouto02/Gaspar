@@ -8,7 +8,6 @@ use App\Filament\Resources\Concerns\SwitchesSystematizationMode;
 use App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity;
 use App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity;
 use App\Models\FieldPermission;
-use App\Models\ProcessRole;
 use App\Services\ProcessVersioningService;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -29,9 +28,9 @@ class FieldPermissionsRelationManager extends RelationManager
     protected static string $view = 'filament.resources.custom-entity-resource.relation-managers.field-permissions';
 
     /**
-     * Papel selecionado no topo (null = "Todos os papéis", a linha genérica)
+     * Público da matriz exibida ('participants' = participantes do processo, 'readers' = leitores)
      */
-    public ?string $roleId = null;
+    public string $scope = 'participants';
 
     /**
      * matrix[custom_field_id][process_status_id] = permission (default: READONLY)
@@ -70,14 +69,17 @@ class FieldPermissionsRelationManager extends RelationManager
         return ! static::isAdmin();
     }
 
-    /**
-     * Trocar o papel recarrega a grade daquele papel
-     */
-    public function updatedRoleId($value): void
+    /** Trocar o público recarrega a matriz correspondente */
+    public function updatedScope(mixed $value): void
     {
-        $this->roleId = $value === '' ? null : $value;
+        $this->scope = $value === 'readers' ? 'readers' : 'participants';
 
         $this->loadMatrix();
+    }
+
+    public function isReaderScope(): bool
+    {
+        return $this->scope === 'readers';
     }
 
     /** Cada alteração já está gravada: a grade só volta a refletir o banco ao trocar de modo */
@@ -98,14 +100,11 @@ class FieldPermissionsRelationManager extends RelationManager
         return $this->getOwnerRecord()->processStatuses()->withoutConditional()->get();
     }
 
-    public function getRolesProperty()
-    {
-        return ProcessRole::orderBy('name')->pluck('name', 'id');
-    }
-
     public function getPermissionOptionsProperty(): array
     {
-        return FieldPermissionEnum::options();
+        return $this->isReaderScope()
+            ? FieldPermissionEnum::readerOptions()
+            : FieldPermissionEnum::options();
     }
 
     protected function loadMatrix(): void
@@ -114,18 +113,14 @@ class FieldPermissionsRelationManager extends RelationManager
     }
 
     /**
-     * A grade como está gravada, para o papel selecionado
+     * A grade como está gravada no banco (campo x situação) para o público selecionado
      *
      * @return array<string, array<string, string>>
      */
     protected function storedMatrix(): array
     {
         $rows = FieldPermission::where('entity_id', $this->getOwnerRecord()->id)
-            ->when(
-                $this->roleId,
-                fn ($q) => $q->where('process_role_id', $this->roleId),
-                fn ($q) => $q->whereNull('process_role_id'),
-            )
+            ->where('is_reader', $this->isReaderScope())
             ->get();
 
         $matrix = [];
@@ -145,8 +140,8 @@ class FieldPermissionsRelationManager extends RelationManager
     }
 
     /**
-     * Grava a célula assim que ela muda, para o papel selecionado. $key é "campo.situação".
-     * A grade chega do navegador: quem pode gravar, a trava da versão e o pertencimento do
+     * Grava a célula assim que ela muda. $key é "campo.situação".
+     * A grade chega do navegador: quem pode gravar e o pertencimento do
      * campo, da situação e do valor são conferidos aqui, e uma célula recusada volta ao gravado.
      */
     public function updatedMatrix(mixed $value, string $key): void
@@ -155,8 +150,10 @@ class FieldPermissionsRelationManager extends RelationManager
 
         [$fieldId, $statusId] = array_pad(explode('.', $key, 2), 2, null);
         $permission = is_string($value) ? FieldPermissionEnum::tryFrom($value) : null;
+        $allowed = array_keys($this->permissionOptions);
 
         if (! $permission
+            || ! in_array($permission->value, $allowed, true)
             || ! $this->fields->contains('id', $fieldId)
             || ! $this->statuses->contains('id', $statusId)) {
             $this->loadMatrix();
@@ -168,7 +165,7 @@ class FieldPermissionsRelationManager extends RelationManager
             $this->getOwnerRecord(),
             $fieldId,
             $statusId,
-            $this->roleId,
+            $this->isReaderScope(),
             $permission,
         );
 

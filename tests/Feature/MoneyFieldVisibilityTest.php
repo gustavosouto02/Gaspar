@@ -165,13 +165,12 @@ class MoneyFieldVisibilityTest extends TestCase
         ]);
     }
 
-    private function permissao(CustomField $campo, FieldPermissionEnum $permissao, ?ProcessRole $papel = null): void
+    private function permissao(CustomField $campo, FieldPermissionEnum $permissao): void
     {
         FieldPermission::updateOrCreate([
             'entity_id' => $this->processo->id,
             'custom_field_id' => $campo->id,
             'process_status_id' => $this->situacao->id,
-            'process_role_id' => $papel?->id,
         ], ['permission' => $permissao]);
     }
 
