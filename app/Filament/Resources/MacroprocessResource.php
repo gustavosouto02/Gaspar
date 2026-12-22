@@ -8,6 +8,7 @@ use App\Filament\Resources\Concerns\CustomFieldsRelationManager;
 use App\Filament\Resources\Concerns\HasManagerField;
 use App\Filament\Resources\Concerns\HasRecordTypeLabel;
 use App\Filament\Resources\MacroprocessResource\Pages;
+use App\Models\CustomEntity;
 use App\Models\Macroprocess;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
@@ -151,7 +152,14 @@ class MacroprocessResource extends Resource
                                     // Abre a visualização (somente leitura); o ADMIN edita pelos botões de lá
                                     ->url(fn ($record) => CustomEntityResource::getUrl('view', ['record' => $record]))
                                     ->color('primary'),
+                                Infolists\Components\TextEntry::make('inactive_status')
+                                    ->label('')
+                                    ->state(fn (CustomEntity $record) => $record->inactiveStatusLabel())
+                                    ->badge()
+                                    ->color(fn (CustomEntity $record) => $record->inactiveStatus()?->filamentColor() ?? 'gray')
+                                    ->visible(fn (CustomEntity $record) => $record->isInactive()),
                             ])
+                            ->columns(2)
                             ->grid(1)
                             ->columnSpanFull(),
                     ]),
@@ -167,7 +175,13 @@ class MacroprocessResource extends Resource
                                     ->formatStateUsing(fn ($record) => $record->full_display_name)
                                     ->url(fn ($record) => CustomEntityResource::getUrl('view', ['record' => $record]))
                                     ->color('gray'),
+                                Infolists\Components\TextEntry::make('inactive_status')
+                                    ->label('')
+                                    ->state(fn (CustomEntity $record) => $record->inactiveStatusLabel())
+                                    ->badge()
+                                    ->color(fn (CustomEntity $record) => $record->inactiveStatus()?->filamentColor() ?? 'gray'),
                             ])
+                            ->columns(2)
                             ->grid(1)
                             ->columnSpanFull(),
                     ])

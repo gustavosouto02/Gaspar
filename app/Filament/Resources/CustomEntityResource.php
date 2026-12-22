@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\InactiveProcessStatusEnum;
 use App\Enums\UserRoleEnum;
 use App\Filament\Resources\Concerns\HasManagerField;
 use App\Filament\Resources\CustomEntityResource\Pages;
@@ -64,6 +65,11 @@ class CustomEntityResource extends Resource
                 Forms\Components\Placeholder::make('created_at_placeholder')
                     ->label('Data de criação')
                     ->content(fn ($record) => $record?->created_at ? $record->created_at->format('d/m/Y') : '-'),
+
+                Forms\Components\Placeholder::make('inactive_status_placeholder')
+                    ->label('Status (inativo)')
+                    ->content(fn (?CustomEntity $record) => $record?->inactiveStatusLabel())
+                    ->visible(fn (?CustomEntity $record) => (bool) $record?->isInactive()),
 
                 Forms\Components\TextInput::make('name')
                     ->label('Nome do Processo')
@@ -142,6 +148,13 @@ class CustomEntityResource extends Resource
                     ->boolean()
                     ->sortable(),
 
+                Tables\Columns\TextColumn::make('inactive_status')
+                    ->label('Status (inativo)')
+                    ->state(fn (CustomEntity $record) => $record->inactiveStatusLabel())
+                    ->badge()
+                    ->color(fn (CustomEntity $record) => $record->inactiveStatus()?->filamentColor() ?? 'gray')
+                    ->placeholder('—'),
+
                 Tables\Columns\TextColumn::make('manager.name')
                     ->label('Gestor')
                     ->placeholder('Sem gestor')
@@ -158,7 +171,16 @@ class CustomEntityResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                //
+                Tables\Filters\SelectFilter::make('inactive_status')
+                    ->label('Status (inativos)')
+                    ->options(InactiveProcessStatusEnum::options())
+                    ->query(function (Builder $query, array $data): Builder {
+                        return match ($data['value'] ?? null) {
+                            InactiveProcessStatusEnum::WITH_PENDING->value => $query->inactive()->whereHas('pendingDemands'),
+                            InactiveProcessStatusEnum::WITHOUT_PENDING->value => $query->inactive()->whereDoesntHave('pendingDemands'),
+                            default => $query,
+                        };
+                    }),
             ])
             ->actions([
                 Tables\Actions\ViewAction::make(),

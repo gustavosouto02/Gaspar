@@ -18,7 +18,8 @@ class ListCustomEntities extends ListRecords
     {
         return parent::getTableQuery()
             ->currentOrDraft()
-            ->with(['rootEntity', 'macroprocess', 'manager', 'creator']);
+            ->with(['rootEntity', 'macroprocess', 'manager', 'creator'])
+            ->withCount('pendingDemands');
     }
 
     protected function getHeaderActions(): array
