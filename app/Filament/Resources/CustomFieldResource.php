@@ -130,16 +130,16 @@ class CustomFieldResource extends Resource
                             $get('lookup_record_type_id'),
                         ))
                         ->live()
-                        // O campo herda o nome do dado escolhido (ex.: CPF); o admin ainda pode ajustar.
+                        // O campo herda "dado - cadastro" (ex.: CPF - Clientes); o admin ainda pode ajustar.
                         ->afterStateUpdated(function (Forms\Get $get, Forms\Set $set, ?string $state) {
+                            $origin = $get('lookup_source') === LookupResolver::RECORD_TYPE
+                                ? \App\Models\CustomRecordType::whereKey($get('lookup_record_type_id'))->value('name')
+                                : (LookupResolver::sourceOptions()[$get('lookup_source')] ?? null);
                             $label = $state
                                 ? (LookupResolver::fieldOptions($get('lookup_source'), $get('lookup_record_type_id'))[$state] ?? null)
                                 : null;
-                            static::suggestName($get, $set, $label ?? (
-                                $get('lookup_source') === LookupResolver::RECORD_TYPE
-                                    ? \App\Models\CustomRecordType::whereKey($get('lookup_record_type_id'))->value('name')
-                                    : (LookupResolver::sourceOptions()[$get('lookup_source')] ?? null)
-                            ));
+                            // Ex.: "Scrum Master - Projetos"
+                            static::suggestName($get, $set, $label && $origin ? "{$label} - {$origin}" : ($label ?? $origin));
                         })
                         ->disabled(fn (?CustomField $record) => (bool) $record?->hasStoredValues())
                         ->dehydrated()
