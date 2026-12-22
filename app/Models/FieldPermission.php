@@ -26,10 +26,12 @@ class FieldPermission extends Model
         'entity_id',
         'custom_field_id',
         'process_status_id',
+        'is_reader',
         'permission',
     ];
 
     protected $casts = [
+        'is_reader' => 'boolean',
         'permission' => FieldPermissionEnum::class,
     ];
 
