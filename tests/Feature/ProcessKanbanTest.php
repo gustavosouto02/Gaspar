@@ -169,22 +169,51 @@ class ProcessKanbanTest extends TestCase
             ->assertDontSee('Condicional');
     }
 
-    public function test_apenas_admin_acessa_a_secao(): void
+    public function test_gestor_consulta_o_quadro_vigente_mas_nao_um_rascunho(): void
     {
         $this->actingAs(User::factory()->create(['user_role' => UserRoleEnum::GESTOR, 'is_active' => true]));
 
+        Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])
+            ->assertSuccessful()->assertSee('Quadro de demandas');
+
+        $this->processo->forceFill(['is_draft' => true, 'is_current' => false])->save();
         Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])->assertForbidden();
     }
 
-    public function test_secao_aparece_na_visualizacao_e_na_edicao_do_processo(): void
+    public function test_secao_aparece_so_na_visualizacao_do_processo(): void
     {
         $this->actingAs($this->admin);
 
-        foreach (['view', 'edit'] as $pagina) {
-            $this->get(CustomEntityResource::getUrl($pagina, ['record' => $this->processo]))
-                ->assertOk()
-                ->assertSeeLivewire(ProcessDemandsKanban::class);
-        }
+        $this->get(CustomEntityResource::getUrl('view', ['record' => $this->processo]))
+            ->assertOk()
+            ->assertSeeLivewire(ProcessDemandsKanban::class);
+
+        $this->get(CustomEntityResource::getUrl('edit', ['record' => $this->processo]))
+            ->assertOk()
+            ->assertDontSeeLivewire(ProcessDemandsKanban::class);
+    }
+
+    public function test_pagina_em_tela_cheia_abre_para_admin_e_a_secao_linka_para_ela(): void
+    {
+        $this->actingAs($this->admin);
+        $url = CustomEntityResource::getUrl('kanban', ['record' => $this->processo]);
+
+        $this->get($url)->assertOk()->assertSeeLivewire(ProcessDemandsKanban::class);
+
+        $this->get(CustomEntityResource::getUrl('view', ['record' => $this->processo]))
+            ->assertSee($url, false)
+            ->assertSee('Abrir em nova aba');
+    }
+
+    public function test_gestor_consulta_a_tela_cheia_mas_nao_uma_versao_antiga(): void
+    {
+        $this->actingAs(User::factory()->create(['user_role' => UserRoleEnum::GESTOR, 'is_active' => true]));
+
+        $url = CustomEntityResource::getUrl('kanban', ['record' => $this->processo]);
+        $this->get($url)->assertOk()->assertSeeLivewire(ProcessDemandsKanban::class);
+
+        $this->processo->forceFill(['is_current' => false])->save();
+        $this->get($url)->assertForbidden();
     }
 
     public function test_encerrar_pelo_fluxo_mantem_encerrada_e_nao_trava_a_exclusao_da_versao(): void
@@ -222,13 +251,13 @@ class ProcessKanbanTest extends TestCase
         ]);
 
         Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])
-            ->assertDontSee('text-danger-600', false);
+            ->assertDontSee('gaspar-postit__late', false);
 
         // Em andamento com o prazo vencido continua marcada como atrasada
         $this->demanda($this->aprovando, ['sla_due_at' => now()->subDays(2)]);
 
         Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])
-            ->assertSee('text-danger-600', false);
+            ->assertSee('gaspar-postit__late', false);
     }
 
     public function test_card_do_widget_do_painel_continua_marcando_atraso_em_situacao_final(): void
@@ -241,8 +270,8 @@ class ProcessKanbanTest extends TestCase
             ['demanda' => $demanda, 'widget' => $widget],
         );
 
-        $card(true)->assertSee('text-danger-600', false);
-        $card(false)->assertDontSee('text-danger-600', false);
+        $card(true)->assertSee('gaspar-postit__late', false);
+        $card(false)->assertDontSee('gaspar-postit__late', false);
     }
 
     public function test_concluida_com_prazo_passado_nao_recebe_atraso_no_quadro_mas_continua_no_widget(): void
@@ -255,12 +284,12 @@ class ProcessKanbanTest extends TestCase
             ['demanda' => $demanda, 'widget' => $widget],
         );
 
-        $card(false)->assertDontSee('text-danger-600', false);
-        $card(true)->assertSee('text-danger-600', false);
+        $card(false)->assertDontSee('gaspar-postit__late', false);
+        $card(true)->assertSee('gaspar-postit__late', false);
 
         $this->actingAs($this->admin);
         Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])
-            ->assertDontSee('text-danger-600', false);
+            ->assertDontSee('gaspar-postit__late', false);
     }
 
     public function test_card_mescla_a_classe_recebida_em_um_unico_atributo_class(): void
@@ -275,7 +304,7 @@ class ProcessKanbanTest extends TestCase
         $this->assertSame(1, preg_match_all('/<a\s[^>]*>/', $html, $tags));
         $this->assertSame(1, substr_count($tags[0][0], 'class='));
         $this->assertStringContainsString('minha-classe', $tags[0][0]);
-        $this->assertStringContainsString('rounded-lg', $tags[0][0]);
+        $this->assertStringContainsString('gaspar-postit', $tags[0][0]);
     }
 
     public function test_coluna_encerrada_ordena_pela_conclusao_mais_recente(): void

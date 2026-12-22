@@ -47,7 +47,8 @@ class ListInactiveCustomEntityVersions extends ListRecords
         return parent::getTableQuery()
             ->inactiveVersions()
             ->where('root_entity_id', $this->processo)
-            ->with(['rootEntity', 'macroprocess', 'manager', 'creator']);
+            ->with(['rootEntity', 'macroprocess', 'manager', 'creator'])
+            ->withCount('pendingDemands');
     }
 
     protected function getHeaderActions(): array

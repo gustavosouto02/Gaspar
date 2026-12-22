@@ -51,13 +51,13 @@ class Macroprocess extends Model
     /** Processos em sua versão vigente */
     public function currentProcesses()
     {
-        return $this->processes()->current();
+        return $this->processes()->current()->withCount('pendingDemands');
     }
 
     /** Versões antigas dos processos deste macroprocesso */
     public function inactiveProcessVersions()
     {
-        return $this->processes()->inactiveVersions();
+        return $this->processes()->inactiveVersions()->withCount('pendingDemands');
     }
 
     /** Nome sem o prefixo "SIGLA - " (e, se pedido, sem a palavra "Macroprocesso" inicial). */

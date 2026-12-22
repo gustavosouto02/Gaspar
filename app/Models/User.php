@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\HasCreator;
 use App\Concerns\HasCustomFields;
 use App\Concerns\HasSequentialCode;
 use App\Enums\UserRoleEnum;
@@ -20,7 +21,7 @@ use Illuminate\Support\Str;
 class User extends Authenticatable implements FilamentUser
 {
     /** @use HasFactory<UserFactory> */
-    use HasCustomFields, HasFactory, HasSequentialCode, HasUuids, Notifiable, SoftDeletes;
+    use HasCreator, HasCustomFields, HasFactory, HasSequentialCode, HasUuids, Notifiable, SoftDeletes;
 
     protected string $sequentialCodePrefix = 'USR';
 
@@ -36,6 +37,7 @@ class User extends Authenticatable implements FilamentUser
         'name',
         'email',
         'password',
+        'must_change_password',
         'user_role',
         'phone',
         'process_role_id',
@@ -88,6 +90,7 @@ class User extends Authenticatable implements FilamentUser
             'password' => 'hashed',
             'user_role' => UserRoleEnum::class,
             'is_active' => 'boolean',
+            'must_change_password' => 'boolean',
         ];
     }
 

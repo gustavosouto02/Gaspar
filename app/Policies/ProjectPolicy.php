@@ -25,7 +25,8 @@ class ProjectPolicy
 
     public function update(User $user, Project $project): bool
     {
-        return in_array($user->user_role, [UserRoleEnum::ADMIN, UserRoleEnum::GESTOR]);
+        // O administrador edita qualquer projeto; os demais, só os projetos que gerenciam.
+        return $user->user_role === UserRoleEnum::ADMIN || $project->isManagedBy($user);
     }
 
     public function delete(User $user, Project $project): bool

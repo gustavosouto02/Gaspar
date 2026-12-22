@@ -13,6 +13,7 @@ class EnsureInstalled
      */
     protected array $installerRoutes = [
         'instalar',
+        'instalar/testar-email',
     ];
 
     /**

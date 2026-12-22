@@ -8,13 +8,28 @@
         heading="Quadro de demandas"
         description="Demandas desta versão do processo por situação, na ordem do fluxo. Somente leitura: clique no card para abrir a demanda."
         icon="heroicon-o-view-columns"
-        collapsible
+        :collapsible="! $fullscreen"
     >
+        @unless ($fullscreen)
+            <x-slot name="headerEnd">
+                <x-filament::button
+                    tag="a"
+                    size="sm"
+                    color="gray"
+                    icon="heroicon-o-arrow-top-right-on-square"
+                    :href="\App\Filament\Resources\CustomEntityResource::getUrl('kanban', ['record' => $entity])"
+                    target="_blank"
+                >
+                    Abrir em nova aba
+                </x-filament::button>
+            </x-slot>
+        @endunless
+
         <div class="flex gap-4 overflow-x-auto pb-2" style="align-items: flex-start;">
             @foreach ($columns as $column)
                 <div wire:key="process-kanban-column-{{ $column['key'] }}"
                      class="flex flex-col gap-3 rounded-xl bg-gray-50 p-3 ring-1 ring-gray-950/5 dark:bg-white/5 dark:ring-white/10"
-                     style="flex: 0 0 18rem; width: 18rem;">
+                     style="flex: 1 0 {{ $fullscreen ? '22rem' : '18rem' }}; min-width: {{ $fullscreen ? '22rem' : '18rem' }};">
                     <div class="flex items-center justify-between gap-2">
                         <x-filament::badge :color="$column['color']">
                             {{ $column['name'] }}
@@ -25,7 +40,7 @@
                         </span>
                     </div>
 
-                    <div class="flex flex-col gap-2 overflow-y-auto" style="max-height: 32rem;">
+                    <div class="flex flex-col gap-2 overflow-y-auto" style="max-height: {{ $fullscreen ? 'calc(100vh - 14rem)' : '32rem' }};">
                         @forelse ($column['records'] as $demand)
                             <x-demand-kanban-card
                                 :demand="$demand"

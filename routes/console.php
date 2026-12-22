@@ -8,4 +8,7 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Schedule::command('app:check-demand-deadlines')->dailyAt('08:00');
+// 8h de Brasília (o app usa UTC)
+Schedule::command('app:check-demand-deadlines')
+    ->dailyAt('08:00')
+    ->timezone('America/Sao_Paulo');

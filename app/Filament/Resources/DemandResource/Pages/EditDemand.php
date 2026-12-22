@@ -4,6 +4,7 @@ namespace App\Filament\Resources\DemandResource\Pages;
 
 use App\Enums\DemandStatusEnum;
 use App\Enums\FieldPermissionEnum;
+use App\Filament\Resources\Concerns\ManagesComments;
 use App\Filament\Resources\DemandResource;
 use App\Filament\Resources\DemandResource\Pages\Concerns\AdvancesSubmittedDemand;
 use App\Filament\Resources\DemandResource\Pages\Concerns\HasDemandHeaderActions;
@@ -22,30 +23,9 @@ class EditDemand extends EditRecord
 {
     use AdvancesSubmittedDemand;
     use HasDemandHeaderActions;
+    use ManagesComments;
 
     protected static string $resource = DemandResource::class;
-
-    public string $new_treatment = '';
-
-    public function addTreatment(): void
-    {
-        if (empty(trim($this->new_treatment))) {
-            return;
-        }
-
-        DemandComment::create([
-            'demand_id' => $this->record->id,
-            'user_id' => auth()->id(),
-            'comment' => $this->new_treatment,
-        ]);
-
-        $this->new_treatment = '';
-
-        Notification::make()
-            ->title('Comentário registrado com sucesso!')
-            ->success()
-            ->send();
-    }
 
     protected static string $view = 'filament.resources.demand-resource.pages.edit-demand';
 
@@ -104,6 +84,11 @@ class EditDemand extends EditRecord
             $data['created_by'],
             $data['parent_demand_id'],
         );
+
+        // Dados da criação ficam travados depois do envio
+        if (DemandResource::isCreationDataLocked($this->record)) {
+            unset($data['title'], $data['description'], $data['client_id'], $data['project_id'], $data['supplier_id']);
+        }
 
         if ($this->isSubmittingDraft) {
             $data['status'] = DemandStatusEnum::ACTIVE->value;
@@ -286,7 +271,7 @@ class EditDemand extends EditRecord
             return [];
         }
 
-        $permissions = app(FieldPermissionResolver::class)->resolve($entity, $status, $user);
+        $permissions = app(FieldPermissionResolver::class)->resolve($entity, $status, $user, $this->getRecord());
 
         return array_keys(array_filter(
             $permissions,

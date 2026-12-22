@@ -143,7 +143,7 @@ class ProcessoSomenteLeituraTest extends TestCase
     }
 
     #[DataProvider('perfisSemAdmin')]
-    public function test_usuario_sem_admin_abre_o_processo_vigente_sem_kanban_nem_acoes(UserRoleEnum $perfil): void
+    public function test_usuario_sem_admin_abre_o_processo_vigente_com_kanban_sem_acoes_de_edicao(UserRoleEnum $perfil): void
     {
         $this->comoUsuario($perfil);
 
@@ -154,8 +154,8 @@ class ProcessoSomenteLeituraTest extends TestCase
             // A trilha volta ao macroprocesso, nunca à listagem (que daria 403)
             ->assertSee('href="'.MacroprocessResource::getUrl('view', ['record' => $this->macro]).'"', false)
             ->assertDontSee('href="'.CustomEntityResource::getUrl('index').'"', false)
-            ->assertDontSeeLivewire(ProcessDemandsKanban::class)
-            ->assertDontSee('Quadro de demandas');
+            ->assertSeeLivewire(ProcessDemandsKanban::class)
+            ->assertSee('Quadro de demandas');
 
         $pagina = Livewire::test(ViewCustomEntity::class, ['record' => $this->processo->id])
             ->assertSuccessful()
@@ -356,7 +356,6 @@ class ProcessoSomenteLeituraTest extends TestCase
             CustomEntityResource::getUrl('index'),
             CustomEntityResource::getUrl('create'),
             CustomEntityResource::getUrl('edit', ['record' => $this->processo]),
-            CustomEntityResource::getUrl('permissions', ['record' => $this->processo]),
             CustomEntityResource::getUrl('inactive-versions'),
             CustomEntityResource::getUrl('inactive-versions', ['processo' => $this->processo->id]),
         ] as $url) {
@@ -408,7 +407,8 @@ class ProcessoSomenteLeituraTest extends TestCase
         $this->actingAs($this->admin);
 
         Livewire::test(ViewMacroprocess::class, ['record' => $this->macro->id])
-            ->assertSeeHtml('href="'.CustomEntityResource::getUrl('edit', ['record' => $this->processo]).'"');
+            ->assertSeeHtml('href="'.CustomEntityResource::getUrl('view', ['record' => $this->processo]).'"')
+            ->assertDontSeeHtml('href="'.CustomEntityResource::getUrl('edit', ['record' => $this->processo]).'"');
 
         $this->get(CustomEntityResource::getUrl('view', ['record' => $this->processo]))
             ->assertOk()
@@ -417,7 +417,7 @@ class ProcessoSomenteLeituraTest extends TestCase
 
         Livewire::test(ViewCustomEntity::class, ['record' => $this->processo->id])
             ->assertActionVisible('edit')
-            ->assertFormFieldIsEnabled('name');
+            ->assertFormFieldIsDisabled('name');
 
         $this->abrirRelationManager(MembersRelationManager::class)->assertTableColumnVisible('user.user_role');
 

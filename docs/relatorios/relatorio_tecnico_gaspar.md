@@ -124,7 +124,7 @@ O controle de prazos é gerenciado diretamente pelo ciclo de vida da demanda e p
 ## 6. Camada de Segurança, Permissões e Auditoria
 
 ### 6.1. Proteção de Rotas Administrativas
-Rotas operacionais sensíveis (`/update-system`, `/trigger-deadlines`, `/test-email`, `POST /desinstalar`) são interceptadas pelo middleware dedicado `EnsureAdmin`:
+Rotas operacionais sensíveis (`/update-system`, `/trigger-deadlines`, `/test-email`, `/desinstalar/executar`) são interceptadas pelo middleware dedicado `EnsureAdmin`:
 * Verifica a autenticação do usuário.
 * Exige `user_role === UserRoleEnum::ADMIN`.
 * Rejeita acessos não autorizados com código HTTP 403 Forbidden.

@@ -18,11 +18,14 @@ Route::get('/', function () {
 
 Route::get('/instalar', [InstaladorController::class, 'instalar'])->name('instalar');
 Route::post('/instalar', [InstaladorController::class, 'executarInstalacao'])->name('instalar.post');
+Route::post('/instalar/testar-email', [InstaladorController::class, 'testarEmail'])
+    ->middleware('throttle:10,1')
+    ->name('instalar.testar-email');
 
 // Rotas restritas exclusivamente a administradores autenticados
 Route::middleware([EnsureAdmin::class])->group(function () {
-    Route::get('/desinstalar', [InstaladorController::class, 'desinstalar'])->name('desinstalar');
-    Route::post('/desinstalar', [InstaladorController::class, 'executarDesinstalacao'])->name('desinstalar.post');
+    // Só funciona logo após as confirmações do botão no Painel de Controle
+    Route::get('/desinstalar/executar', [InstaladorController::class, 'executarDesinstalacao'])->name('desinstalar.executar');
 
     Route::post('/update-system', function () {
         Artisan::call('optimize:clear');

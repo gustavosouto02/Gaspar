@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Concerns;
 
 use App\Enums\UserRoleEnum;
+use App\Models\CustomEntity;
 use App\Services\ProcessVersioningService;
 
 /**
@@ -31,14 +32,26 @@ trait LocksProcessStructure
     {
         return auth()->user()?->user_role !== UserRoleEnum::ADMIN
             || parent::isReadOnly()
-            || ($this->structureLocked ??= app(ProcessVersioningService::class)->isStructureLocked($this->getOwnerRecord()));
+            || ($this->structureLocked ??= $this->ownerIsLockedProcess());
+    }
+
+    /**
+     * Versionamento e demandas só existem em processos: o mesmo relation manager
+     * também é usado em Cadastros, cujo dono não é um CustomEntity (nunca travado).
+     */
+    private function ownerIsLockedProcess(): bool
+    {
+        $owner = $this->getOwnerRecord();
+
+        return $owner instanceof CustomEntity
+            && app(ProcessVersioningService::class)->isStructureLocked($owner);
     }
 
     /** Aviso para a descrição da tabela (null quando a estrutura está liberada) */
     protected function structureLockedNotice(): ?string
     {
         // O aviso manda usar "Criar nova versão", ação que só o ADMIN tem
-        if (auth()->user()?->user_role !== UserRoleEnum::ADMIN) {
+        if (auth()->user()?->user_role !== UserRoleEnum::ADMIN || ! $this->getOwnerRecord() instanceof CustomEntity) {
             return null;
         }
 

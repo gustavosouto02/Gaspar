@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Enums\FieldPermissionEnum;
 use App\Enums\UserRoleEnum;
 use App\Models\CustomEntity;
+use App\Models\CustomField;
+use App\Models\Demand;
 use App\Models\FieldPermission;
 use App\Models\ProcessMember;
 use App\Models\ProcessStatus;
@@ -13,61 +15,45 @@ use Illuminate\Support\Collection;
 
 /**
  * Resolve a permissão efetiva de cada campo do processo para uma situação
- * e um usuário. Precedência: linha do papel vence a genérica; entre vários
- * papéis vale a mais permissiva; sem linha vale o padrão Somente leitura
- * (READONLY); ADMIN nunca fica abaixo de OPTIONAL.
+ * e um usuário. Usuários fora do processo (exceto ADMIN, gestor autorizado
+ * e participantes diretos da demanda) recebem a matriz de Leitores.
+ * Sem linha configurada vale o padrão Somente leitura (READONLY);
+ * ADMIN nunca fica abaixo de OPTIONAL.
  */
 class FieldPermissionResolver
 {
     /**
      * @return array<string, FieldPermissionEnum> mapa custom_field_id => permissão efetiva
      */
-    public function resolve(CustomEntity $entity, ProcessStatus $status, User $user): array
+    public function resolve(CustomEntity $entity, ProcessStatus $status, User $user, ?Demand $demand = null): array
     {
-        return $this->resolveFor($entity, $status, $user, $entity->fields()->get());
+        return $this->resolveFor($entity, $status, $user, $entity->fields()->get(), $demand);
     }
 
     /**
      * Mesma regra de resolve(), para um conjunto de campos informado (ex.: os
      * que a demanda preencheu e que já saíram do processo).
      *
-     * @param  Collection<int, \App\Models\CustomField>  $fields
+     * @param  Collection<int, CustomField>  $fields
      * @return array<string, FieldPermissionEnum> mapa custom_field_id => permissão efetiva
      */
-    public function resolveFor(CustomEntity $entity, ProcessStatus $status, User $user, Collection $fields): array
+    public function resolveFor(CustomEntity $entity, ProcessStatus $status, User $user, Collection $fields, ?Demand $demand = null): array
     {
-        $roleIds = ProcessMember::where('entity_id', $entity->id)
-            ->where('user_id', $user->id)
-            ->pluck('process_role_id')
-            ->all();
+        $isAdmin = $user->user_role === UserRoleEnum::ADMIN;
+        $isReader = ! $isAdmin && $this->isReader($entity, $user, $demand);
 
         $rows = FieldPermission::where('entity_id', $entity->id)
             ->where('process_status_id', $status->id)
-            ->where(function ($q) use ($roleIds) {
-                $q->whereNull('process_role_id')
-                    ->orWhereIn('process_role_id', $roleIds);
-            })
+            ->where('is_reader', $isReader)
             ->get()
-            ->groupBy('custom_field_id');
-
-        $isAdmin = $user->user_role === UserRoleEnum::ADMIN;
+            ->keyBy('custom_field_id');
 
         $permissions = [];
 
         foreach ($fields as $field) {
-            $fieldRows = $rows->get($field->id, collect());
-            $roleRows  = $fieldRows->whereNotNull('process_role_id');
-            $generic   = $fieldRows->whereNull('process_role_id')->first();
+            $permission = $rows->get($field->id)?->permission ?? FieldPermissionEnum::READONLY;
 
-            if ($roleRows->isNotEmpty()) {
-                // Usuário com vários papéis recebe a mais permissiva
-                $permission = $roleRows
-                    ->map(fn (FieldPermission $row) => $row->permission)
-                    ->sortByDesc(fn (FieldPermissionEnum $p) => $p->rank())
-                    ->first();
-            } elseif ($generic) {
-                $permission = $generic->permission;
-            } else {
+            if ($isReader && $permission !== FieldPermissionEnum::HIDDEN) {
                 $permission = FieldPermissionEnum::READONLY;
             }
 
@@ -83,9 +69,37 @@ class FieldPermissionResolver
     }
 
     /**
-     * Permissões que cada campo pode assumir na situação, para qualquer
-     * usuário não ADMIN: as linhas dos papéis mais a que vale para quem não
-     * tem linha de papel (genérica ou fallback READONLY)
+     * Usuário fora do processo (não é membro, nem ADMIN, nem gestor autorizado
+     * do processo/macroprocesso, nem participante direto da demanda).
+     */
+    public function isReader(CustomEntity $entity, User $user, ?Demand $demand = null): bool
+    {
+        if ($user->user_role === UserRoleEnum::ADMIN) {
+            return false;
+        }
+
+        if (app(MoneyFieldVisibility::class)->canView($user, $entity)) {
+            return false;
+        }
+
+        if ($demand !== null && (
+            ! $demand->exists
+            || $demand->requested_by === $user->id
+            || $demand->created_by === $user->id
+            || $demand->assigned_to === $user->id
+            || ($demand->parent_demand_id !== null && $demand->parent?->assigned_to === $user->id)
+        )) {
+            return false;
+        }
+
+        return ! ProcessMember::where('entity_id', $entity->id)
+            ->where('user_id', $user->id)
+            ->exists();
+    }
+
+    /**
+     * Permissões que cada campo pode assumir na situação para participantes
+     * do processo não ADMIN (valor configurado ou fallback READONLY).
      *
      * @return array<string, array<FieldPermissionEnum>> mapa custom_field_id => permissões possíveis
      */
@@ -95,26 +109,16 @@ class FieldPermissionResolver
 
         $rows = FieldPermission::where('entity_id', $entity->id)
             ->where('process_status_id', $status->id)
+            ->where('is_reader', false)
             ->get()
-            ->groupBy('custom_field_id');
+            ->keyBy('custom_field_id');
 
         $permissions = [];
 
         foreach ($fields as $field) {
-            $fieldRows = $rows->get($field->id, collect());
-            $generic   = $fieldRows->whereNull('process_role_id')->first();
-
-            $base = $generic
-                ? $generic->permission
-                : FieldPermissionEnum::READONLY;
-
-            $permissions[$field->id] = $fieldRows
-                ->whereNotNull('process_role_id')
-                ->pluck('permission')
-                ->push($base)
-                ->unique()
-                ->values()
-                ->all();
+            $permissions[$field->id] = [
+                $rows->get($field->id)?->permission ?? FieldPermissionEnum::READONLY,
+            ];
         }
 
         return $permissions;

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CustomEntityResource\RelationManagers;
 
 use App\Enums\UserRoleEnum;
 use App\Filament\Resources\Concerns\LocksProcessStructure;
+use App\Filament\Resources\Concerns\SwitchesSystematizationMode;
 use App\Models\CustomEntity;
 use Filament\Forms\Form;
 use Filament\Resources\Pages\ViewRecord;
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 class FieldsRelationManager extends RelationManager
 {
     use LocksProcessStructure;
+    use SwitchesSystematizationMode;
 
     protected static string $relationship = 'fields';
 
@@ -56,11 +58,15 @@ class FieldsRelationManager extends RelationManager
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('name')
+                    ->label('Nome')
                     ->searchable(['name', 'key'])
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('field_type')
                     ->badge()
+                    // Etiqueta neutra: laranja fica reservado para ação e seleção
+                    ->color('gray')
+                    ->formatStateUsing(fn ($state): string => \App\Enums\FieldTypeEnum::badgeLabel($state))
                     ->label('Tipo'),
             ])
             ->defaultSort('field_order')
