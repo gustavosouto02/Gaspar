@@ -158,7 +158,7 @@ A plataforma foi projetada para permitir que administradores e gestores criem e 
 ## 🚀 Guia de Deploy e Instalação no Servidor
 
 ### 1. Requisitos de Infraestrutura
-- **PHP**: 8.3, 8.4 ou 8.5 (testado em 8.4).
+- **PHP**: 8.2 ou superior (recomendado 8.3).
 - **Extensões**: `pdo_mysql`, `mbstring`, `openssl`, `curl`, `json`, `fileinfo`, `xml`, `zip`.
 - **Banco de Dados**: MySQL 8.0+ ou MariaDB 10.5+.
 - **Servidor Web**: Apache (com `mod_rewrite`), Nginx ou LiteSpeed.
@@ -180,6 +180,8 @@ O script:
 3. **Permissões**: Aplicar permissão `775` (ou `755`) recursiva em `storage/` e `bootstrap/cache/`.
 4. **Assistente Web**: Acessar a URL pelo navegador (ex: `https://gaspar.seusite.com.br`). O sistema redirecionará para `/instalar`, onde serão informadas as credenciais do banco MySQL e as configurações do provedor de e-mail (SMTP), gravando tudo no `.env` sem necessidade de edição manual.
 
-### 4. Atualização em produção
+### 4. Atualização Contínua em Produção
+Para atualizar um sistema já em produção:
+1. Gerar novo `gaspar.zip` e descompactar sobrescrevendo os arquivos no servidor (o `.env` existente permanece intacto).
+2. Acessar a URL: `https://seu-dominio/update-system` para rodar automaticamente `optimize:clear` e `migrate --force`.
 
-Consulte o [guia de atualização e recuperação](docs/atualizacoes.md). A rota de atualização direta foi desativada.

@@ -1,3 +1,8 @@
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -31,6 +36,43 @@ class ReleaseTests(unittest.TestCase):
     def test_pr_never_publishes(self):
         with self.assertRaisesRegex(RuntimeError, 'main'):
             publish.main(False)
+
+    def test_incomplete_updater_blocks_packaging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scripts = root / '.github/scripts'
+            scripts.mkdir(parents=True)
+            for filename in ('commits.sh', 'build.sh'):
+                shutil.copy(Path(__file__).with_name(filename), scripts)
+
+            def git(*args):
+                return publish.output('git', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                                      *args, cwd=root)
+
+            git('init', '-q')
+            git('add', '.github')
+            git('commit', '-qm', 'Sem atualizador')
+            empty = git('rev-parse', 'HEAD')
+            (root / 'bin').mkdir()
+            (root / 'bin/release.php').touch()
+            git('add', 'bin')
+            git('commit', '-qm', 'Atualizador parcial')
+            partial = git('rev-parse', 'HEAD')
+
+            for event, head, base, message in [
+                ('push', empty, empty, 'ausente ou incompleto'),
+                ('workflow_dispatch', empty, empty, 'ausente ou incompleto'),
+                ('pull_request', partial, empty, 'ausente ou incompleto'),
+                ('pull_request', empty, partial, 'removeu o atualizador'),
+            ]:
+                with self.subTest(event=event, head=head):
+                    env = dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_SHA=head,
+                               BASE_SHA=base, BEFORE='0' * 40)
+                    result = subprocess.run(['bash', scripts / 'build.sh'], cwd=root, env=env,
+                                            capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
+                    (root / 'prepared').rmdir()
 
 
 if __name__ == '__main__':

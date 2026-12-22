@@ -32,13 +32,15 @@ jobs:
           tools: composer:v2
           coverage: none
       - name: Testar regras de publicação
-        run: python3 .github/scripts/test_release.py
+        run: python3 -B .github/scripts/test_release.py
       - name: Testar e empacotar cada commit da main ou o resultado do PR
+        id: package
         env:
           BEFORE: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bash .github/scripts/build.sh
       - name: Simular a primeira assinatura com chave descartável
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.package.outputs.tests_only != 'true'
         run: python3 .github/scripts/publish.py --preview
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: github.event_name != 'pull_request'

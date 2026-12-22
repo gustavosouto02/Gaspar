@@ -7,7 +7,6 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use App\Models\User;
-use App\Support\EnvFile;
 use App\Enums\UserRoleEnum;
 use PDO;
 use Exception;
@@ -29,7 +28,9 @@ class InstaladorController extends Controller
     /**
      * Processa a instalação do sistema.
      *
-     * Somente em banco vazio. A instalação é marcada depois de persistir as configurações.
+     * Fluxo: validação → teste de conexão → criação do banco →
+     * migrações → criação do admin → trava → resposta HTTP →
+     * DEPOIS grava o .env (evita reinício do servidor antes da resposta).
      */
     public function executarInstalacao(Request $request)
     {
@@ -41,9 +42,9 @@ class InstaladorController extends Controller
         }
 
         $request->validate([
-            'db_host'           => 'required|string|regex:/^[a-zA-Z0-9.:-]+$/',
+            'db_host'           => 'required|string',
             'db_port'           => 'required|integer|min:1|max:65535',
-            'db_database'       => 'required|string|max:64|regex:/^[a-zA-Z0-9_-]+$/',
+            'db_database'       => 'required|string|max:64',
             'db_username'       => 'required|string',
             'mail_host'         => 'nullable|string|max:255',
             'mail_port'         => 'nullable|integer|min:1|max:65535',
@@ -52,11 +53,6 @@ class InstaladorController extends Controller
             'mail_encryption'   => 'nullable|string|in:ssl,tls,none',
             'mail_from_name'    => 'nullable|string|max:150',
         ]);
-
-        $lock = fopen(storage_path('app/install.lock'), 'c');
-        if (! $lock || ! flock($lock, LOCK_EX | LOCK_NB) || $this->isInstalled()) {
-            return response('Outra instalação já foi iniciada.', 409);
-        }
 
         // 1. Testa conexão MySQL e cria o banco se não existir
         try {
@@ -88,13 +84,11 @@ class InstaladorController extends Controller
                 );
             }
 
-            return response('Falha ao conectar ao MySQL. Confira as credenciais e permissões.', 422);
+            return response('<h1>Erro de Conexão com Banco</h1><p>' . $e->getMessage() . '</p><pre>' . $e->getTraceAsString() . '</pre>', 500);
         }
 
         // 2. Reconfigura a conexão do banco em runtime (sem tocar no .env ainda!)
         config([
-            'database.default' => 'mysql',
-            'database.connections.mysql.url' => null,
             'database.connections.mysql.host'     => $request->db_host,
             'database.connections.mysql.port'     => $request->db_port,
             'database.connections.mysql.database' => $request->db_database,
@@ -102,20 +96,17 @@ class InstaladorController extends Controller
             'database.connections.mysql.password' => $request->db_password ?? '',
         ]);
         DB::purge('mysql');
+        DB::reconnect('mysql');
+
         try {
-            if (DB::selectOne('SHOW TABLES')) {
-                return response('O banco já contém tabelas. Use um banco vazio ou recupere a instalação existente.', 409);
-            }
-            if (Artisan::call('migrate', ['--database' => 'mysql', '--force' => true]) !== 0) {
-                throw new \RuntimeException('Migração incompleta.');
-            }
-            $password = bin2hex(random_bytes(12));
+            // 3. Roda as migrações (cria todas as tabelas)
+            Artisan::call('migrate:fresh', ['--force' => true]);
 
             // 4. Cria o usuário Administrador (automático)
             $admin = User::create([
                 'name'      => 'Administrador Gaspar',
                 'email'     => 'admin@gaspar.com',
-                'password'  => Hash::make($password),
+                'password'  => Hash::make('admin'),
                 'user_role' => UserRoleEnum::ADMIN,
             ]);
 
@@ -126,20 +117,21 @@ class InstaladorController extends Controller
                 // Silencioso
             }
 
-            // O modo versionado depende do link para preservar os anexos.
+            // 5. Cria o link simbólico do storage (essencial para hospedagens como HostGator)
             try {
                 Artisan::call('storage:link');
             } catch (\Exception $e) {
-                if (is_file(base_path('.managed'))) {
-                    throw $e;
-                }
+                // Silencioso se o link já existir
             }
-            if (is_file(base_path('.managed')) && realpath(public_path('storage')) !== storage_path('app/public')) {
-                throw new \RuntimeException('Link dos anexos indisponível.');
-            }
+
+            // 6. Cria a trava de instalação
+            file_put_contents(storage_path('app/installed.txt'), now()->toIso8601String());
+
         } catch (\Throwable $e) {
-            report($e);
-            return response('A instalação foi interrompida. Preserve o banco e verifique o log antes de continuar.', 500);
+            // Se falhar na migração/banco, retorna o erro diretamente na tela.
+            // Não usamos back()->with() porque se houver problema de permissão na pasta sessions,
+            // o back()->with() vai causar um Erro 500 (Jacaré) escondendo o erro real.
+            return response('<h1>Erro na Instalação</h1><p>' . $e->getMessage() . '</p><pre>' . $e->getTraceAsString() . '</pre>', 500);
         }
 
         // 7. Normaliza as configurações de e-mail / SMTP
@@ -157,6 +149,9 @@ class InstaladorController extends Controller
             $mailScheme = 'smtp';
         }
 
+        // 8. Registra a gravação do .env para DEPOIS de a resposta ser enviada ao navegador.
+        // O callback app()->terminating() roda após o Laravel enviar a resposta HTTP completa.
+        // Isso evita que a escrita do .env mate a conexão antes da página de sucesso aparecer.
         $envData = [
             'APP_NAME'          => 'Gaspar',
             'APP_URL'           => url('/'),
@@ -180,17 +175,21 @@ class InstaladorController extends Controller
             'MAIL_FROM_NAME'    => $mailFromName,
         ];
 
-        if (! EnvFile::update($envData)
-            || Artisan::call('config:clear') !== 0
-            || file_put_contents(app()->environmentPath().'/.managed-installed', 'installed') === false
-            || file_put_contents($this->getInstalledFilePath(), now()->toIso8601String()) === false) {
-            return response('Erro ao salvar a instalação. Preserve o banco e restaure a configuração.', 500);
-        }
+        app()->terminating(function () use ($envData) {
+            $this->updateEnv($envData);
 
+            try {
+                Artisan::call('config:clear');
+            } catch (\Throwable $t) {
+                // Silencioso: se o servidor reiniciar aqui, não importa — a página já foi entregue
+            }
+        });
+
+        // 9. Retorna a resposta de sucesso (o Laravel envia ao navegador normalmente)
         return response()->view('instalado', [
             'admin_name'        => 'Administrador Gaspar',
             'admin_email'       => 'admin@gaspar.com',
-            'admin_password'    => $password,
+            'admin_password'    => 'admin',
             'mail_host'         => $mailHost,
             'mail_port'         => $mailPort,
             'mail_encryption'   => $mailEncryption,
@@ -204,7 +203,6 @@ class InstaladorController extends Controller
      */
     public function desinstalar()
     {
-        abort_if(is_file(base_path('.managed')), 409, 'Instalações versionadas exigem remoção manual.');
         if (!$this->isInstalled()) {
             return redirect()->route('instalar');
         }
@@ -223,7 +221,6 @@ class InstaladorController extends Controller
     public function executarDesinstalacao(Request $request)
     {
         @set_time_limit(300);
-        abort_if(is_file(base_path('.managed')), 409, 'Instalações versionadas exigem remoção manual.');
         @ignore_user_abort(true);
 
         if (! $this->isInstalled()) {
@@ -490,5 +487,52 @@ HTML;
     protected function isInstalled(): bool
     {
         return file_exists($this->getInstalledFilePath());
+    }
+
+    /**
+     * Atualiza valores no arquivo .env
+     *
+     * Se a chave já existir, substitui o valor.
+     * Se não existir, adiciona ao final do arquivo.
+     */
+    protected function updateEnv(array $data): void
+    {
+        $path = base_path('.env');
+
+        if (!file_exists($path)) {
+            $examplePath = base_path('.env.example');
+            if (file_exists($examplePath)) {
+                copy($examplePath, $path);
+            } else {
+                return;
+            }
+        }
+
+        $content = file_get_contents($path);
+
+        foreach ($data as $key => $value) {
+            $value = (string) $value;
+            // Escapa valores que contêm espaços, cerquilhas, aspas ou cifrões
+            $escapedValue = $value;
+            if (str_contains($value, ' ') || str_contains($value, '#') || str_contains($value, '"') || str_contains($value, '$') || $value === '') {
+                $escapedValue = '"' . addcslashes($value, '"\\$') . '"';
+            }
+
+            $pattern = "/^{$key}=.*/m";
+            $commentedPattern = "/^#\s*{$key}=.*/m";
+
+            if (preg_match($pattern, $content)) {
+                // Substitui valor existente via callback para proteger caracteres como $
+                $content = preg_replace_callback($pattern, fn () => "{$key}={$escapedValue}", $content);
+            } elseif (preg_match($commentedPattern, $content)) {
+                // Descomenta e define o valor
+                $content = preg_replace_callback($commentedPattern, fn () => "{$key}={$escapedValue}", $content);
+            } else {
+                // Adiciona ao final
+                $content .= PHP_EOL . "{$key}={$escapedValue}";
+            }
+        }
+
+        file_put_contents($path, $content);
     }
 }

@@ -70,7 +70,7 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 
 Para executar o projeto localmente ou em servidor:
 
-- **PHP** 8.3, 8.4 ou 8.5 (testado em 8.4)
+- **PHP** >= 8.2 (Recomendado **PHP 8.3**)
 - **Extensões PHP obrigatórias**:
   - `pdo_mysql`, `mbstring`, `openssl`, `curl`, `json`, `fileinfo`, `xml`, `zip`
 - **Composer** >= 2.5
@@ -81,9 +81,7 @@ Para executar o projeto localmente ou em servidor:
 
 ## 📦 Instalação e Implantação no Servidor (Produção)
 
-**Para clientes com atualizações pelo painel**, siga o [guia de instalação e atualização](docs/atualizacoes.md). O GitHub Actions testa e publica as versões assinadas a partir da `main`. O cliente instala o ZIP da Release uma vez e escolhe quando aplicar cada atualização. Instalações existentes exigem a adoção descrita na seção 6 do guia.
-
-Os métodos abaixo são para instalações simples, sem o atualizador configurado.
+O Gaspar oferece **dois métodos de instalação**: o método automatizado via `build.sh` (ideal para hospedagens compartilhadas como **HostGator / cPanel**, sem necessidade de terminal SSH) e o método tradicional via CLI/SSH para VPS e servidores dedicados.
 
 ---
 
@@ -104,10 +102,10 @@ O script executará automaticamente:
 
 #### 2. Enviar para o Servidor (HostGator / cPanel)
 1. Acesse o **cPanel** da sua hospedagem e abra o **Gerenciador de Arquivos**.
-2. Crie uma pasta privada fora de `public_html`.
+2. Navegue até o diretório onde o sistema ficará (ex: `public_html`, ou na pasta de um subdomínio como `public_html/gaspar`).
 3. Faça o upload do arquivo `gaspar.zip`.
 4. Clique com o botão direito no arquivo e selecione **Extrair (Extract)**.
-5. Configure a raiz web do domínio para servir somente `gaspar/public`. Se o provedor impedir essa configuração, use um ambiente compatível.
+5. *(Opcional)* Mova os arquivos extraídos da subpasta `gaspar/` diretamente para a raiz do seu subdomínio/domínio caso queira que ele responda direto no endereço principal.
 
 #### 3. Configurar Permissões de Escrita
 No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretórios de cache e logs:
@@ -116,7 +114,7 @@ No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretório
   - `bootstrap/cache/`
 
 #### 4. Assistente de Instalação Web (Primeiro Acesso)
-1. Abra o navegador e acesse a URL do seu domínio ou subdomínio (ex: `https://gaspar.seusite.com.br`).
+1. Abra o navegador e acesse a URL do seu domínio ou subdomínio (ex: `https://gaspar.seusite.com.br` ou `https://seusite.com.br/gaspar/public`).
 2. O sistema detectará automaticamente que é a primeira instalação e redirecionará para a tela **`/instalar`**.
 3. Preencha as credenciais do **Banco de Dados MySQL**:
    - **Host do Banco:** geralmente `localhost`
@@ -131,7 +129,7 @@ No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretório
    - **Conta / E-mail de Envio (Usuário):** conta criada no cPanel/Titan (ex: `no-reply@seudominio.com.br`)
    - **Senha do E-mail:** senha da conta de e-mail
    - **E-mail do Remetente:** opcional (usa a conta de envio automaticamente se vazio)
-5. Use um banco vazio e exclusivo. Clique em **Instalar Gaspar** e guarde a senha aleatória exibida no final. Troque-a no primeiro acesso.
+5. Clique em **Instalar Gaspar**.
 > O assistente criará automaticamente o arquivo `.env` de produção com todas as configurações de banco e e-mail (sem necessidade de editar o `.env` manualmente), executará todas as migrações e criará a trava de segurança `installed.txt`.
 
 #### 5. Recomendações e Teste de E-mail (SMTP)
@@ -150,9 +148,14 @@ No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretório
 > Ou teste para um destinatário específico: `https://seusite.com.br/test-email?to=seuemail@dominio.com`
 > A tela informará imediatamente o resultado do teste ou o diagnóstico exato de erro caso o provedor rejeite a conexão.
 
-#### 6. Atualizações por versão
-
-Siga o [guia do atualizador](docs/atualizacoes.md) para instalação assinada, adoção de bases existentes e recuperação. O administrador usa **Administração → Atualizações** após o preparo. A rota antiga de atualização direta retorna 410. Nunca extraia o ZIP sobre a instalação ativa.
+#### 6. Como Atualizar o Sistema em Produção
+Sempre que fizer novas alterações no código ou criar novas migrations:
+1. Gere um novo `gaspar.zip` com `./build.sh` e extraia no servidor sobrescrevendo os arquivos (o arquivo `.env` existente não será apagado).
+2. Acesse pelo navegador a URL especial de atualização:
+   ```
+   https://seu-dominio.com.br/update-system
+   ```
+   Essa rota limpa os caches (`optimize:clear`) e roda as novas migrações de banco de dados (`migrate --force`) de forma automática, sem exigir terminal!
 
 ---
 
