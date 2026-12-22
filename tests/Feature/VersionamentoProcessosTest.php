@@ -426,31 +426,67 @@ class VersionamentoProcessosTest extends TestCase
             ->assertTableActionVisible('attach');
     }
 
-    public function test_permissoes_de_campo_travadas_com_demandas(): void
+    public function test_permissoes_de_campo_editaveis_com_demandas_e_valem_para_todas_as_versoes(): void
     {
         $this->actingAs($this->admin);
         $new = ProcessStatus::findBySystemKey('new');
+        $celula = 'matrix.'.$this->campoA->id.'.'.$new->id;
 
-        // Sem demandas: salva normalmente
-        Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1, 'pageClass' => EditCustomEntity::class])
-            ->assertSet('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::REQUIRED->value)
-            ->set('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::OPTIONAL->value);
+        $v2 = $this->service->createNewVersion($this->v1);
+        $this->demanda($this->v1);
+
+        $leitura = fn (CustomEntity $e) => FieldPermission::where('entity_id', $e->id)
+            ->where('custom_field_id', $this->campoA->id)->where('process_status_id', $new->id)
+            ->where('is_reader', false)->first()->permission;
+
+        // v1 tem demandas, mas a grade grava e propaga para o rascunho
+        Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1->fresh(), 'pageClass' => ViewCustomEntity::class])
+            ->set($celula, FieldPermissionEnum::OPTIONAL->value)
+            ->assertSet($celula, FieldPermissionEnum::OPTIONAL->value);
+
+        $this->assertSame(FieldPermissionEnum::OPTIONAL, $leitura($this->v1));
+        $this->assertSame(FieldPermissionEnum::OPTIONAL, $leitura($v2));
+
+        Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1->fresh(), 'pageClass' => ViewCustomEntity::class])
+            ->set('scope', 'readers')
+            ->set($celula, FieldPermissionEnum::HIDDEN->value);
+
+        foreach ([$this->v1, $v2] as $version) {
+            $this->assertSame(FieldPermissionEnum::OPTIONAL, $leitura($version));
+            $this->assertDatabaseHas('field_permissions', [
+                'entity_id' => $version->id, 'custom_field_id' => $this->campoA->id,
+                'process_status_id' => $new->id, 'is_reader' => true,
+                'permission' => FieldPermissionEnum::HIDDEN->value,
+            ]);
+        }
+
+        // Publicada a v2, a v1 é antiga: ainda dá para editar, e vale para as duas
+        $this->service->publishVersion($v2);
+
+        Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1->fresh(), 'pageClass' => ViewCustomEntity::class])
+            ->set($celula, FieldPermissionEnum::HIDDEN->value);
+
+        $this->assertSame(FieldPermissionEnum::HIDDEN, $leitura($this->v1));
+        $this->assertSame(FieldPermissionEnum::HIDDEN, $leitura($v2));
+    }
+
+    public function test_permissao_nao_vai_para_versao_sem_o_campo(): void
+    {
+        $this->actingAs($this->admin);
+        $new = ProcessStatus::findBySystemKey('new');
+        $v2 = $this->service->createNewVersion($this->v1);
+        $v2->fields()->detach($this->campoA->id);
+
+        $this->service->syncFieldPermission($this->v1, $this->campoA->id, $new->id, false, FieldPermissionEnum::OPTIONAL);
+
         $this->assertSame(
             FieldPermissionEnum::OPTIONAL,
             FieldPermission::where('entity_id', $this->v1->id)->where('custom_field_id', $this->campoA->id)->first()->permission
         );
-
-        // Com demandas: a grade não grava e a tela avisa
-        $this->demanda($this->v1);
-
-        Livewire::test(FieldPermissionsRelationManager::class, ['ownerRecord' => $this->v1, 'pageClass' => EditCustomEntity::class])
-            ->assertSee(ProcessVersioningService::LOCKED_STRUCTURE_MESSAGE)
-            ->assertDontSee('salvas automaticamente')
-            ->set('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::HIDDEN->value)
-            ->assertSet('matrix.'.$this->campoA->id.'.'.$new->id, FieldPermissionEnum::OPTIONAL->value);
         $this->assertSame(
-            FieldPermissionEnum::OPTIONAL,
-            FieldPermission::where('entity_id', $this->v1->id)->where('custom_field_id', $this->campoA->id)->first()->permission
+            FieldPermissionEnum::REQUIRED,
+            FieldPermission::where('entity_id', $v2->id)->where('custom_field_id', $this->campoA->id)->first()->permission,
+            'A v2 não tem o campo: sua linha copiada não é tocada'
         );
     }
 
@@ -1096,14 +1132,13 @@ class VersionamentoProcessosTest extends TestCase
         $new = ProcessStatus::findBySystemKey('new');
         $celula = 'matrix.'.$this->campoA->id.'.'.$new->id;
 
+        // A grade de permissões não depende do modo: o ADMIN grava sempre
         $abrir(FieldPermissionsRelationManager::class)
-            ->assertDontSee('salvas automaticamente')
-            ->dispatch($evento, editing: true)
             ->assertSee('salvas automaticamente')
             ->set($celula, FieldPermissionEnum::HIDDEN->value)
             ->dispatch($evento, editing: false)
             ->assertSet($celula, FieldPermissionEnum::HIDDEN->value)
-            ->assertDontSee('salvas automaticamente');
+            ->assertSee('salvas automaticamente');
 
         $this->assertSame(FieldPermissionEnum::HIDDEN, FieldPermission::where('entity_id', $this->v1->id)
             ->where('custom_field_id', $this->campoA->id)->where('process_status_id', $new->id)
@@ -1176,7 +1211,6 @@ class VersionamentoProcessosTest extends TestCase
         $this->actingAs($this->gestor);
         $grade->dispatch($evento, editing: true)
             ->assertSet('pageClass', ViewCustomEntity::class)
-            ->assertDontSee('salvas automaticamente')
             ->set($celula, FieldPermissionEnum::HIDDEN->value)
             ->assertForbidden();
         $this->assertSame(FieldPermissionEnum::REQUIRED, $permissao());
@@ -1197,11 +1231,10 @@ class VersionamentoProcessosTest extends TestCase
             ->assertTableActionHidden('detach', $this->campoA)
             ->assertSee(ProcessVersioningService::LOCKED_STRUCTURE_MESSAGE);
 
+        // As permissões não são estrutura: continuam editáveis mesmo com demandas
         $abrir(FieldPermissionsRelationManager::class)
-            ->dispatch($evento, editing: true)
-            ->assertDontSee('salvas automaticamente')
             ->set($celula, FieldPermissionEnum::HIDDEN->value);
-        $this->assertSame(FieldPermissionEnum::REQUIRED, $permissao());
+        $this->assertSame(FieldPermissionEnum::HIDDEN, $permissao());
     }
 
     public function test_salvar_o_formulario_do_processo_volta_para_a_visualizacao(): void

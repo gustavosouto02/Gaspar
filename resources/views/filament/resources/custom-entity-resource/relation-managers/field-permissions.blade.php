@@ -15,11 +15,9 @@
         </x-slot>
 
         <div class="space-y-6">
-            @if ($this->isLocked)
-                <div class="rounded-lg border border-warning-300 bg-warning-50 px-4 py-3 text-sm text-warning-800 dark:border-warning-600 dark:bg-warning-950 dark:text-warning-200">
-                    {{ $this->lockedMessage }}
-                </div>
-            @endif
+            <div class="rounded-lg border border-info-300 bg-info-50 px-4 py-3 text-sm text-info-800 dark:border-info-600 dark:bg-info-950 dark:text-info-200">
+                As permissões não exigem nova versão: ao alterar, a mudança vale para todas as versões do processo e para as demandas em andamento.
+            </div>
 
             @if ($this->fields->isEmpty())
                 <p class="text-sm text-gray-500 dark:text-gray-400">

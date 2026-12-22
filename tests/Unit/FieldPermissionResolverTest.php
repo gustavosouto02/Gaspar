@@ -299,7 +299,7 @@ class FieldPermissionResolverTest extends TestCase
             ->assertSet("matrix.{$this->field->id}.{$this->status->id}", FieldPermissionEnum::REQUIRED->value);
     }
 
-    public function test_field_permissions_tab_is_admin_only_and_read_only_on_view_page(): void
+    public function test_field_permissions_tab_is_admin_only_and_editable_on_view_page(): void
     {
         $tab = FieldPermissionsRelationManager::class;
         $edit = EditCustomEntity::class;
@@ -313,12 +313,13 @@ class FieldPermissionResolverTest extends TestCase
         $this->entity->processStatuses()->attach($this->status->id, ['display_order' => 1]);
 
         Livewire::test($tab, ['ownerRecord' => $this->entity, 'pageClass' => $view])
-            ->assertSeeHtml('disabled')
-            ->assertDontSee('salvas automaticamente')
-            ->set("matrix.{$this->field->id}.{$this->status->id}", FieldPermissionEnum::HIDDEN->value)
-            ->assertForbidden();
+            ->assertSee('salvas automaticamente')
+            ->set("matrix.{$this->field->id}.{$this->status->id}", FieldPermissionEnum::HIDDEN->value);
 
-        $this->assertDatabaseMissing('field_permissions', ['entity_id' => $this->entity->id]);
+        $this->assertDatabaseHas('field_permissions', [
+            'entity_id' => $this->entity->id,
+            'permission' => FieldPermissionEnum::HIDDEN->value,
+        ]);
 
         Livewire::test($view, ['record' => $this->entity->getRouteKey()])
             ->assertSee('Permissões de Campos')

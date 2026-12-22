@@ -60,26 +60,13 @@ class FieldPermissionsRelationManager extends RelationManager
         $this->loadMatrix();
     }
 
-    /** Só o contexto de edição grava, e apenas enquanto a estrutura da versão está liberada */
+    /**
+     * Só o ADMIN grava, em qualquer versão (vigente, rascunho, com demandas ou antiga): a alteração
+     * vale para todas as versões do processo, então não depende de a estrutura estar liberada
+     */
     public function isReadOnly(): bool
     {
-        return ! $this->isOnEditPage() || $this->isLocked;
-    }
-
-    protected function isOnEditPage(): bool
-    {
-        return is_a($this->getPageClass(), EditCustomEntity::class, true);
-    }
-
-    /** Versão com demandas (ou antiga) */
-    public function getIsLockedProperty(): bool
-    {
-        return app(ProcessVersioningService::class)->isStructureLocked($this->getOwnerRecord());
-    }
-
-    public function getLockedMessageProperty(): ?string
-    {
-        return app(ProcessVersioningService::class)->lockedMessage($this->getOwnerRecord());
+        return ! static::isAdmin();
     }
 
     /** Trocar o público recarrega a matriz correspondente */
@@ -154,25 +141,12 @@ class FieldPermissionsRelationManager extends RelationManager
 
     /**
      * Grava a célula assim que ela muda. $key é "campo.situação".
-     * A grade chega do navegador: quem pode gravar, a trava da versão e o pertencimento do
+     * A grade chega do navegador: quem pode gravar e o pertencimento do
      * campo, da situação e do valor são conferidos aqui, e uma célula recusada volta ao gravado.
      */
     public function updatedMatrix(mixed $value, string $key): void
     {
-        abort_unless(static::isAdmin() && $this->isOnEditPage(), 403);
-
-        // Garantia no servidor: com a estrutura travada nada é gravado
-        if ($this->isLocked) {
-            $this->loadMatrix();
-
-            Notification::make()
-                ->title('Permissões travadas')
-                ->body($this->lockedMessage)
-                ->danger()
-                ->send();
-
-            return;
-        }
+        abort_unless(static::isAdmin(), 403);
 
         [$fieldId, $statusId] = array_pad(explode('.', $key, 2), 2, null);
         $permission = is_string($value) ? FieldPermissionEnum::tryFrom($value) : null;
@@ -187,18 +161,16 @@ class FieldPermissionsRelationManager extends RelationManager
             return;
         }
 
-        FieldPermission::updateOrCreate(
-            [
-                'entity_id' => $this->getOwnerRecord()->id,
-                'custom_field_id' => $fieldId,
-                'process_status_id' => $statusId,
-                'is_reader' => $this->isReaderScope(),
-            ],
-            ['permission' => $permission->value]
+        app(ProcessVersioningService::class)->syncFieldPermission(
+            $this->getOwnerRecord(),
+            $fieldId,
+            $statusId,
+            $this->isReaderScope(),
+            $permission,
         );
 
         Notification::make()
-            ->title('Permissão salva')
+            ->title('Permissão salva em todas as versões')
             ->success()
             ->duration(2000)
             ->send();
