@@ -4,9 +4,86 @@
     $editingCommentId = $livewire->editingCommentId ?? null;
     $currentUser = auth()->user();
     $comments = method_exists($livewire, 'timelineComments') ? $livewire->timelineComments() : collect();
+    $mentionUsers = method_exists($livewire, 'mentionableUsers') ? $livewire->mentionableUsers() : collect();
+    $mentionOptions = $mentionUsers->map(fn ($u) => [
+        'id' => (string) $u->id,
+        'name' => $u->name,
+        'role' => $u->processRole?->name,
+    ])->values()->all();
 @endphp
 
-<div class="space-y-4">
+<div
+    class="space-y-4"
+    x-data="{
+        mentionUsers: @js($mentionOptions),
+        makeMentionBox() {
+            const self = this;
+            return {
+                open: false,
+                query: '',
+                mentionStart: -1,
+                activeIndex: 0,
+                normalize(str) {
+                    return (str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                },
+                get filtered() {
+                    const q = this.normalize(this.query);
+                    return self.mentionUsers
+                        .filter((u) => !q || this.normalize(u.name).includes(q))
+                        .slice(0, 8);
+                },
+                onInput(el) {
+                    const pos = el.selectionStart ?? el.value.length;
+                    const before = el.value.slice(0, pos);
+                    const match = before.match(/(?:^|\s)@([^\n@]*)$/);
+                    if (!match) {
+                        this.open = false;
+                        return;
+                    }
+                    this.mentionStart = before.lastIndexOf('@');
+                    this.query = match[1];
+                    this.activeIndex = 0;
+                    this.open = this.filtered.length > 0;
+                },
+                onKeydown(e, el) {
+                    if (!this.open || this.filtered.length === 0) {
+                        return;
+                    }
+                    if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        this.activeIndex = (this.activeIndex + 1) % this.filtered.length;
+                    } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        this.activeIndex = (this.activeIndex - 1 + this.filtered.length) % this.filtered.length;
+                    } else if (e.key === 'Enter' || e.key === 'Tab') {
+                        e.preventDefault();
+                        this.select(this.filtered[this.activeIndex], el);
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        this.open = false;
+                    }
+                },
+                select(user, el) {
+                    if (!user || this.mentionStart < 0) {
+                        return;
+                    }
+                    const end = el.selectionStart ?? el.value.length;
+                    const inserted = '@' + user.name + ' ';
+                    const nextValue = el.value.slice(0, this.mentionStart) + inserted + el.value.slice(end);
+                    const nextPos = this.mentionStart + inserted.length;
+                    el.value = nextValue;
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    this.open = false;
+                    this.mentionStart = -1;
+                    this.$nextTick(() => {
+                        el.focus();
+                        el.setSelectionRange(nextPos, nextPos);
+                    });
+                },
+            };
+        },
+    }"
+>
     @if($comments->isEmpty())
         <div class="text-sm text-gray-500 italic">Nenhum comentário registrado ainda.</div>
     @else
@@ -30,16 +107,42 @@
                     </div>
 
                     @if($isEditing)
-                        <div class="mt-2 space-y-2">
+                        <div class="mt-2 space-y-2" x-data="makeMentionBox()" @click.outside="open = false">
                             <textarea
+                                x-ref="input"
                                 wire:model="editingCommentText"
+                                x-on:input="onInput($el)"
+                                x-on:click="onInput($el)"
+                                x-on:keydown="onKeydown($event, $el)"
                                 class="w-full rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-900 shadow-sm focus:border-primary-500 focus:ring-primary-500 text-sm"
                                 rows="3"
-                                placeholder="Edite seu comentário..."
+                                placeholder="Edite seu comentário... (use @ para marcar)"
                             ></textarea>
+
+                            <div
+                                x-show="open"
+                                x-cloak
+                                class="rounded-lg border border-gray-200 bg-white shadow-lg dark:border-white/10 dark:bg-gray-900"
+                                style="max-height: 160px; overflow-y: auto;"
+                            >
+                                <template x-for="(user, idx) in filtered" :key="user.id">
+                                    <button
+                                        type="button"
+                                        x-on:mousedown.prevent="select(user, $refs.input)"
+                                        x-on:mouseenter="activeIndex = idx"
+                                        class="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-gray-900 dark:text-white"
+                                        x-bind:style="activeIndex === idx ? 'background-color: rgba(var(--primary-500), 0.14);' : ''"
+                                    >
+                                        <span class="font-medium" x-text="'@' + user.name"></span>
+                                        <span x-show="user.role" class="text-xs text-gray-500 dark:text-gray-400" x-text="user.role"></span>
+                                    </button>
+                                </template>
+                            </div>
+
                             <div class="flex items-center gap-2">
                                 <x-filament::button
                                     wire:click="saveEditedComment"
+                                    x-on:click="open = false"
                                     type="button"
                                     color="primary"
                                     size="xs"
@@ -60,7 +163,7 @@
                     @else
                         <div class="mt-1 flex flex-wrap items-start gap-3">
                             <div class="text-sm text-gray-950 dark:text-white" style="line-height: 1.5; word-break: break-word;">
-                                {!! nl2br(e($comment->commentText())) !!}
+                                {!! \App\Services\CommentMentions::highlight($comment->commentText(), $mentionUsers) !!}
                             </div>
 
                             @if($canEdit)
@@ -99,11 +202,42 @@
     @endif
 
     @if($record)
-        <div class="pt-4 border-t border-gray-200 dark:border-white/10">
+        <div class="pt-4 border-t border-gray-200 dark:border-white/10" x-data="makeMentionBox()" @click.outside="open = false">
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Novo comentário</label>
-            <textarea wire:model="new_treatment" class="w-full rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-900 shadow-sm focus:border-primary-500 focus:ring-primary-500" rows="3" placeholder="Escreva aqui seu comentário..."></textarea>
+            <div style="position: relative;">
+                <div
+                    x-show="open"
+                    x-cloak
+                    class="rounded-lg border border-gray-200 bg-white shadow-lg dark:border-white/10 dark:bg-gray-900"
+                    style="position: absolute; bottom: 100%; left: 0; right: 0; margin-bottom: 0.25rem; max-height: 200px; overflow-y: auto; z-index: 50;"
+                >
+                    <template x-for="(user, idx) in filtered" :key="user.id">
+                        <button
+                            type="button"
+                            x-on:mousedown.prevent="select(user, $refs.input)"
+                            x-on:mouseenter="activeIndex = idx"
+                            class="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-gray-900 dark:text-white"
+                            x-bind:style="activeIndex === idx ? 'background-color: rgba(var(--primary-500), 0.14);' : ''"
+                        >
+                            <span class="font-medium" x-text="'@' + user.name"></span>
+                            <span x-show="user.role" class="text-xs text-gray-500 dark:text-gray-400" x-text="user.role"></span>
+                        </button>
+                    </template>
+                </div>
+
+                <textarea
+                    x-ref="input"
+                    wire:model="new_treatment"
+                    x-on:input="onInput($el)"
+                    x-on:click="onInput($el)"
+                    x-on:keydown="onKeydown($event, $el)"
+                    class="w-full rounded-lg border-gray-300 dark:border-gray-700 dark:bg-gray-900 shadow-sm focus:border-primary-500 focus:ring-primary-500"
+                    rows="3"
+                    placeholder="Escreva aqui seu comentário... (use @ para marcar participantes)"
+                ></textarea>
+            </div>
             <div class="mt-2 flex justify-end">
-                <x-filament::button wire:click="addTreatment" type="button" color="primary" icon="heroicon-m-paper-airplane">
+                <x-filament::button wire:click="addTreatment" x-on:click="open = false" type="button" color="primary" icon="heroicon-m-paper-airplane">
                     Registrar comentário
                 </x-filament::button>
             </div>
