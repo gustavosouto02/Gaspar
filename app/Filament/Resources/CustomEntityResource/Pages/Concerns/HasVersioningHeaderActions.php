@@ -26,8 +26,9 @@ trait HasVersioningHeaderActions
     {
         return Actions\Action::make('edit_structure')
             ->label('Criar nova versão')
-            ->icon('heroicon-o-pencil-square')
-            ->color('warning')
+            ->icon('heroicon-o-document-duplicate')
+            // Secundário: o primário da página é "Editar dados do processo"
+            ->color('gray')
             ->visible(fn () => auth()->user()?->user_role === UserRoleEnum::ADMIN
                 && $this->record->is_current
                 && app(ProcessVersioningService::class)->hasDemands($this->record)

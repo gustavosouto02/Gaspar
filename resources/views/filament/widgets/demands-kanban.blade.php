@@ -31,8 +31,8 @@
                         :finished-can-be-overdue="true">
                         <x-slot:notice>
                             @if ($demand->requested_by === auth()->id() && empty($demand->satisfaction_rating) && ($demand->status === DemandStatusEnum::CLOSED || $demand->processStatus?->isClosed()))
-                                <span class="flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
-                                    <x-heroicon-m-star class="h-4 w-4 shrink-0 text-amber-500" />
+                                <span class="gaspar-postit__notice">
+                                    <x-heroicon-m-star />
                                     Aguardando sua avaliação
                                 </span>
                             @endif

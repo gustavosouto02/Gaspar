@@ -25,9 +25,9 @@
 @endphp
 
 <a href="{{ $href }}"
-   {{ $attributes->class(['flex flex-col gap-2 rounded-lg bg-white p-3 shadow-sm ring-1 ring-gray-950/5 transition hover:ring-primary-500 dark:bg-gray-900 dark:ring-white/10 dark:hover:ring-primary-400']) }}>
+   {{ $attributes->class(['gaspar-postit']) }}>
     <div class="flex items-start justify-between gap-2">
-        <span class="text-sm font-semibold text-gray-950 dark:text-white">
+        <span class="gaspar-postit__title">
             {{ \Illuminate\Support\Str::limit($demand->title, 80) }}
         </span>
 
@@ -40,19 +40,19 @@
 
     {{ $notice ?? '' }}
 
-    <span class="text-xs text-gray-500 dark:text-gray-400">
+    <span class="gaspar-postit__meta">
         {{ $demand->code ?? '#' . strtoupper(substr($demand->id, 0, 8)) }}@if ($entityName !== null) · {{ $entityName }}@endif
     </span>
 
     @if ($demand->parent)
-        <span class="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
+        <span class="gaspar-postit__meta">
             <x-heroicon-o-arrow-turn-left-up class="h-4 w-4 shrink-0" />
             {{ \Illuminate\Support\Str::limit($demand->parent->title, 40) }}
         </span>
     @endif
 
     @if ($responsibles)
-        <span class="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
+        <span class="gaspar-postit__meta">
             <x-heroicon-o-user class="h-4 w-4 shrink-0" />
             {{ \Illuminate\Support\Str::limit($responsibles, 40) }}
         </span>
@@ -61,9 +61,8 @@
     <div class="flex items-center justify-between gap-2 text-xs">
         @if ($demand->deadline)
             <span @class([
-                'flex items-center gap-1',
-                'font-semibold text-danger-600 dark:text-danger-400' => $slaOverdue,
-                'text-gray-600 dark:text-gray-300' => ! $slaOverdue,
+                'gaspar-postit__meta',
+                'gaspar-postit__late' => $slaOverdue,
             ])>
                 <x-dynamic-component
                     :component="$slaOverdue ? 'heroicon-o-exclamation-triangle' : 'heroicon-o-calendar'"
@@ -74,7 +73,7 @@
             <span></span>
         @endif
 
-        <span class="text-gray-400 dark:text-gray-500">
+        <span class="gaspar-postit__meta">
             {{ $demand->updated_at?->diffForHumans() }}
         </span>
     </div>
