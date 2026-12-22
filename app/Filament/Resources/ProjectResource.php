@@ -161,11 +161,7 @@ class ProjectResource extends Resource
                             ->label('Descrição:')
                             ->required()
                             ->columnSpanFull(),
-                        Forms\Components\FileUpload::make('attachments')
-                            ->label('Anexos:')
-                            ->multiple()
-                            ->preserveFilenames()
-                            ->downloadable()
+                        \App\Support\AttachmentUpload::make('attachments', 'project-attachments')
                             ->columnSpanFull(),
                         Forms\Components\Toggle::make('is_active')
                             ->label('Ativo')

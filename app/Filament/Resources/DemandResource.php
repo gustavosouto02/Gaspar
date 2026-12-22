@@ -47,6 +47,16 @@ class DemandResource extends Resource
 
     protected static bool $shouldRegisterNavigation = false;
 
+    /**
+     * Dados informados na criação (título, descrição, cliente, projeto e
+     * fornecedor) só podem mudar enquanto a demanda é rascunho; depois de enviada,
+     * quem assume a demanda não os altera.
+     */
+    public static function isCreationDataLocked(?Demand $record): bool
+    {
+        return $record?->exists && $record->status !== DemandStatusEnum::DRAFT;
+    }
+
     public static function form(Form $form): Form
     {
         return $form
@@ -142,7 +152,8 @@ class DemandResource extends Resource
                                             ->relationship('client', 'name')
                                             ->searchable()
                                             ->preload()
-                                            ->required(),
+                                            ->required()
+                                            ->disabled(fn (?Demand $record) => static::isCreationDataLocked($record)),
 
                                         Forms\Components\Select::make('project_id')
                                             ->label('Projeto:')
@@ -155,6 +166,7 @@ class DemandResource extends Resource
                                                 ->all())
                                             ->searchable()
                                             ->required()
+                                            ->disabled(fn (?Demand $record) => static::isCreationDataLocked($record))
                                             ->afterStateHydrated(function (Forms\Components\Select $component, $state, $record) {
                                                 if ($record && blank($state)) {
                                                     $component->state('none');
@@ -180,6 +192,7 @@ class DemandResource extends Resource
                                             ->in(fn (Forms\Components\Select $component): array => array_keys($component->getOptions()))
                                             ->searchable()
                                             ->required()
+                                            ->disabled(fn (?Demand $record) => static::isCreationDataLocked($record))
                                             ->afterStateHydrated(function (Forms\Components\Select $component, $state, $record) {
                                                 if ($record && blank($state)) {
                                                     $component->state('none');
@@ -254,18 +267,17 @@ class DemandResource extends Resource
                             ->label('Título:')
                             ->required()
                             ->maxLength(255)
+                            ->disabled(fn (?Demand $record) => static::isCreationDataLocked($record))
                             ->columnSpanFull(),
 
                         Forms\Components\Textarea::make('description')
                             ->label('Descrição:')
                             ->nullable()
                             ->rows(4)
+                            ->disabled(fn (?Demand $record) => static::isCreationDataLocked($record))
                             ->columnSpanFull(),
 
-                        Forms\Components\FileUpload::make('attachments')
-                            ->label('Anexos:')
-                            ->multiple()
-                            ->directory('demand-attachments')
+                        \App\Support\AttachmentUpload::make('attachments', 'demand-attachments')
                             ->columnSpanFull(),
                     ]),
 
