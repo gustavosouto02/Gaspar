@@ -61,7 +61,7 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 - Rastreamento estruturado de eventos (`created`, `updated`, `deleted`, `transition`) com captura de valores anteriores e novos em formato JSON, IP do usuário e User-Agent.
 
 ### 7. Instalador e Utilitários de Hospedagem
-- Rota guiada para instalação (`/instalar`) em hospedagens cPanel/HostGator; a desinstalação é feita pelo botão **Desinstalar sistema** no Painel de Controle (somente administrador, com três confirmações e senha).
+- Rota guiada para instalação (`/instalar`) em hospedagens cPanel/HostGator; em instalações simples, a desinstalação é feita pelo botão **Desinstalar sistema** no Painel de Controle (somente administrador, com três confirmações e senha).
 - **Alertas de prazo**: um cron diário às 8h de Brasília envia os avisos. A rota `/trigger-deadlines` (administrador logado) força o reenvio.
 - **Configuração de E-mail** no menu Administração, com envio de teste e a resposta do servidor em caso de erro.
 
@@ -71,7 +71,7 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 
 Para executar o projeto localmente ou em servidor:
 
-- **PHP** >= 8.2 (Recomendado **PHP 8.3**)
+- **PHP** 8.3, 8.4 ou 8.5 conforme o lock atual (testado em 8.4)
 - **Extensões PHP obrigatórias**:
   - `pdo_mysql`, `mbstring`, `openssl`, `curl`, `json`, `fileinfo`, `xml`, `zip`
 - **Composer** >= 2.5
@@ -82,9 +82,7 @@ Para executar o projeto localmente ou em servidor:
 
 ## 📦 Instalação e Implantação no Servidor (Produção)
 
-O Gaspar oferece **dois métodos de instalação**: o método automatizado via `build.sh` (ideal para hospedagens compartilhadas como **HostGator / cPanel**, sem necessidade de terminal SSH) e o método tradicional via CLI/SSH para VPS e servidores dedicados.
-
----
+Para distribuir versões atualizáveis pelo GitHub, siga o [guia de instalação versionada e atualizações](docs/atualizacoes.md). O pacote simples e o checkout de desenvolvimento abaixo não ativam esse mecanismo.
 
 ### Método A: Deploy com `build.sh` (Hospedagem HostGator / cPanel — Sem SSH)
 
@@ -103,19 +101,19 @@ O script executará automaticamente:
 
 #### 2. Enviar para o Servidor (HostGator / cPanel)
 1. Acesse o **cPanel** da sua hospedagem e abra o **Gerenciador de Arquivos**.
-2. Navegue até o diretório onde o sistema ficará (ex: `public_html`, ou na pasta de um subdomínio como `public_html/gaspar`).
+2. Escolha uma pasta nova, fora da raiz pública do site.
 3. Faça o upload do arquivo `gaspar.zip`.
 4. Clique com o botão direito no arquivo e selecione **Extrair (Extract)**.
-5. *(Opcional)* Mova os arquivos extraídos da subpasta `gaspar/` diretamente para a raiz do seu subdomínio/domínio caso queira que ele responda direto no endereço principal.
+5. Configure a raiz web do domínio ou subdomínio para `gaspar/public/`. Mantenha os demais arquivos privados.
 
 #### 3. Configurar Permissões de Escrita
-No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretórios de cache e logs:
+No cPanel (ou via FTP), permita ao servidor web criar o `.env` e a trava `.managed-installed` na raiz privada, além de escrever nos diretórios de cache e logs.
 - Permissão **775** (ou 755) recursiva nas pastas:
   - `storage/`
   - `bootstrap/cache/`
 
 #### 4. Assistente de Instalação Web (Primeiro Acesso)
-1. Abra o navegador e acesse a URL do seu domínio ou subdomínio (ex: `https://gaspar.seusite.com.br` ou `https://seusite.com.br/gaspar/public`).
+1. Abra o navegador e acesse a URL do seu domínio ou subdomínio (ex: `https://gaspar.seusite.com.br`).
 2. O sistema detectará automaticamente que é a primeira instalação e redirecionará para a tela **`/instalar`**.
 3. Preencha as credenciais do **Banco de Dados MySQL**:
    - **Host do Banco:** geralmente `localhost`
@@ -128,7 +126,7 @@ No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretório
    - **E-mail do Remetente:** opcional; necessário quando o usuário não é um e-mail (ex: `apikey`)
    - O servidor pode ficar em branco e ser preenchido depois em **Administração → Configuração de E-mail**
 5. Clique em **Instalar Gaspar**.
-> O assistente criará automaticamente o arquivo `.env` de produção com todas as configurações de banco e e-mail (sem necessidade de editar o `.env` manualmente), executará todas as migrações e criará a trava de segurança `installed.txt`.
+> Use banco vazio e exclusivo. Guarde a senha aleatória exibida ao concluir. O assistente criará automaticamente o arquivo `.env` de produção com todas as configurações de banco e e-mail (sem necessidade de editar o `.env` manualmente), executará todas as migrações e criará a trava de segurança `installed.txt`.
 
 #### 5. Recomendações e Teste de E-mail (SMTP)
 
@@ -147,14 +145,9 @@ Crie no cPanel **um** cron diário para as **8h de Brasília**. O cPanel usa o h
 0 8 * * * php /caminho/do/gaspar/artisan app:check-demand-deadlines
 ```
 
-#### 6. Como Atualizar o Sistema em Produção
-Sempre que fizer novas alterações no código ou criar novas migrations:
-1. Gere um novo `gaspar.zip` com `./build.sh` e extraia no servidor sobrescrevendo os arquivos (o arquivo `.env` existente não será apagado).
-2. Acesse pelo navegador a URL especial de atualização:
-   ```
-   https://seu-dominio.com.br/update-system
-   ```
-   Essa rota limpa os caches (`optimize:clear`) e roda as novas migrações de banco de dados (`migrate --force`) de forma automática, sem exigir terminal!
+#### 6. Atualização de uma instalação existente
+
+O administrador usa **Administração → Atualizações** depois da [preparação inicial](docs/atualizacoes.md). A rota antiga `POST /update-system` retorna 410. Preserve a pasta anterior e o banco. A extração por cima de uma instalação e o uso do assistente para atualizar são incompatíveis com esse fluxo.
 
 ---
 

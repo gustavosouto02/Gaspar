@@ -16,3 +16,6 @@ tests/ export-ignore
 phpunit.xml export-ignore
 README.md export-ignore
 gaspar.md export-ignore
+
+bin/release.php export-ignore
+/docs export-ignore

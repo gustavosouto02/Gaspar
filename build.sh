@@ -1,55 +1,29 @@
 #!/bin/bash
-
-# Define cores para o output
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-RED='\033[0;31m'
-NC='\033[0m' # No Color
-
-echo -e "${BLUE}=== Iniciando o Build do Gaspar ===${NC}"
-
-# Define variáveis
-ORIGINAL_DIR=$(pwd)
-BUILD_DIR="/tmp/gaspar-build"
-ZIP_NAME="gaspar.zip"
-
-# 1. Limpa o diretório de build anterior e o zip antigo
-echo -e "\n${BLUE}[1/5] Preparando diretório de build...${NC}"
-rm -rf $BUILD_DIR
-rm -f $ZIP_NAME
-mkdir -p $BUILD_DIR/gaspar
-
-# 2. Usa o git archive para copiar apenas os arquivos trackeados pelo Git
-# Isso ignora automaticamente o seu .env atual, a pasta vendor, e arquivos ignorados
-echo -e "\n${BLUE}[2/5] Exportando código limpo...${NC}"
-git archive --format tar HEAD | tar -x -C $BUILD_DIR/gaspar
-rm -f $BUILD_DIR/gaspar/$ZIP_NAME
-
-# 3. Instala as dependências do Composer para produção (sem pacotes de dev)
-echo -e "\n${BLUE}[3/5] Instalando dependências de produção (vendor)...${NC}"
-cd $BUILD_DIR/gaspar
-composer install --no-dev --optimize-autoloader
-
-# 4. Garante que os diretórios essenciais existam e estejam limpos
-echo -e "\n${BLUE}[4/5] Limpando caches e configurando estrutura...${NC}"
-mkdir -p storage/framework/{sessions,views,cache}
-mkdir -p storage/logs
-rm -f storage/app/installed.txt
-rm -f storage/logs/*.log
-rm -f .env
-
-# Volta para o diretório original do projeto
-cd - > /dev/null
-
-# 5. Cria o arquivo zip final
-echo -e "\n${BLUE}[5/5] Gerando o arquivo ${ZIP_NAME}...${NC}"
-cd $BUILD_DIR
-zip -r "$ORIGINAL_DIR/$ZIP_NAME" gaspar -q
-cd - > /dev/null
-
-# Limpeza
-rm -rf $BUILD_DIR
-
-echo -e "\n${GREEN}=== Build Concluído com Sucesso! ===${NC}"
-echo -e "O arquivo ${GREEN}${ZIP_NAME}${NC} foi gerado na raiz do projeto."
-echo -e "Entregue este arquivo .zip para o seu chefe. Ele só precisa descomprimir no servidor e acessar pelo navegador."
+set -euo pipefail
+cd "$(dirname "$0")"
+project=$PWD
+work=$(mktemp -d "${TMPDIR:-/tmp}/gaspar-build.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/gaspar"
+ref=HEAD
+if (( $# )); then
+    [[ $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Use ./build.sh vX.Y.Z [pastas de versões anteriores...]'; exit 1; }
+    ref=$(git rev-parse --verify "refs/tags/$1^{commit}")
+    [[ $ref == "$(git rev-parse HEAD)" ]] || { echo 'Confira o commit da tag antes de gerar a versão.'; exit 1; }
+fi
+git archive --format=tar "$ref" | tar -xf - -C "$work/gaspar"
+(
+    cd "$work/gaspar"
+    unset GASPAR_SIGNING_KEY
+    DB_CONNECTION=sqlite DB_DATABASE=:memory: CACHE_STORE=file composer install --no-dev --optimize-autoloader --no-interaction
+    composer check-platform-reqs --no-dev
+    mkdir -p storage/framework/{sessions,views,cache/data} storage/app/{public,private} storage/logs bootstrap/cache
+    [[ ! -e .env && ! -e storage/app/installed.txt ]]
+)
+if (( $# )); then
+    php bin/release.php "$work/gaspar" "$ref" "$@"
+else
+    (cd "$work" && zip -qr gaspar.zip gaspar)
+    mv "$work/gaspar.zip" "$project/gaspar.zip"
+    echo 'gaspar.zip gerado para instalação simples, sem atualização assinada.'
+fi
