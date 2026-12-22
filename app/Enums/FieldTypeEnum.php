@@ -30,4 +30,24 @@ enum FieldTypeEnum: string
             self::COMBO->value => 'Combo (vínculo com cadastro)',
         ];
     }
+
+    /** Rótulo curto em português para as etiquetas de tipo nas tabelas */
+    public static function badgeLabel(self|string|null $type): string
+    {
+        $value = $type instanceof self ? $type->value : $type;
+
+        return match ($value) {
+            self::TEXT->value => 'Texto',
+            self::TEXTAREA->value => 'Texto longo',
+            self::NUMBER->value => 'Número',
+            self::CURRENCY->value => 'Moeda',
+            self::DATE->value => 'Data',
+            self::SELECT->value => 'Seleção',
+            self::CHECKBOX->value => 'Caixa de marcação',
+            self::RADIO->value => 'Opções',
+            self::EMAIL->value => 'E-mail',
+            self::COMBO->value => 'Vínculo',
+            default => (string) $value,
+        };
+    }
 }

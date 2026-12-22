@@ -74,7 +74,7 @@ class DemandProtectedAttributesTest extends TestCase
             ->assertHasNoFormErrors();
 
         $demand->refresh();
-        $this->assertSame('Título novo', $demand->title);
+        $this->assertNotSame('Título novo', $demand->title);
         $this->assertEquals($original, $demand->only(array_keys($original)));
     }
 

@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\CustomEntityResource\Pages;
 
-use App\Enums\UserRoleEnum;
 use App\Filament\Resources\CustomEntityResource;
 use App\Filament\Resources\CustomEntityResource\Pages\Concerns\HasVersioningHeaderActions;
 use App\Models\CustomEntity;
@@ -17,8 +16,6 @@ class EditCustomEntity extends EditRecord
     use HasVersioningHeaderActions;
 
     protected static string $resource = CustomEntityResource::class;
-
-    protected static string $view = 'filament.resources.custom-entity-resource.pages.edit-custom-entity';
 
     /**
      * Versão antiga é somente leitura: vai para a visualização em vez de abrir o formulário
@@ -43,6 +40,18 @@ class EditCustomEntity extends EditRecord
         parent::mount($record);
     }
 
+    /** A edição é só do formulário: a sistematização é editada na visualização */
+    public function getRelationManagers(): array
+    {
+        return [];
+    }
+
+    /** "Salvar alterações" encerra a edição e volta para a visualização */
+    protected function getRedirectUrl(): string
+    {
+        return CustomEntityResource::getUrl('view', ['record' => $this->record]);
+    }
+
     public function getTitle(): string|Htmlable
     {
         return $this->record->display_code ? "Editar {$this->record->display_code} — {$this->record->name}" : parent::getTitle();
@@ -55,13 +64,6 @@ class EditCustomEntity extends EditRecord
             $this->goToDraftAction(),
             $this->editStructureAction(),
             $this->inactiveVersionsAction(),
-
-            Actions\Action::make('field_permissions')
-                ->label('Permissões de Campos')
-                ->icon('heroicon-o-lock-closed')
-                ->color('gray')
-                ->url(fn () => CustomEntityResource::getUrl('permissions', ['record' => $this->record]))
-                ->visible(fn () => auth()->user()?->user_role === UserRoleEnum::ADMIN),
 
             Actions\DeleteAction::make()
                 ->before(fn (Actions\DeleteAction $action) => CustomEntityResource::haltIfDeletionBlocked($action, [$this->record])),

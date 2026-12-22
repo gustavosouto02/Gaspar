@@ -20,7 +20,6 @@ class FieldPermissionFactory extends Factory
             'entity_id' => CustomEntity::factory(),
             'custom_field_id' => CustomField::factory(),
             'process_status_id' => ProcessStatus::factory(),
-            'process_role_id' => null,
             'permission' => FieldPermissionEnum::OPTIONAL,
         ];
     }

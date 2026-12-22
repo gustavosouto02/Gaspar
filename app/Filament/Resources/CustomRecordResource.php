@@ -98,6 +98,10 @@ class CustomRecordResource extends Resource
             Forms\Components\Placeholder::make('code_placeholder')
                 ->label('Número:')
                 ->content(fn ($record) => $record?->code ?? 'NOVO'),
+            Forms\Components\Placeholder::make('created_by_placeholder')
+                ->label('Criado por:')
+                ->content(fn ($record) => $record?->creatorName() ?? 'Sistema')
+                ->visible(fn ($record) => $record !== null),
         ];
 
         if ($typeId) {
@@ -153,6 +157,12 @@ class CustomRecordResource extends Resource
                 }
             }
         }
+
+        $columns[] = Tables\Columns\TextColumn::make('creator.name')
+            ->label('Criado por')
+            ->placeholder('Sistema')
+            ->searchable()
+            ->sortable();
 
         $columns[] = Tables\Columns\TextColumn::make('created_at')
             ->label('Criado em')

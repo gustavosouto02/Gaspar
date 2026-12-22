@@ -45,7 +45,11 @@ class CustomRecordTypeResource extends Resource
                 Forms\Components\Placeholder::make('code_placeholder')
                     ->label('Número')
                     ->content(fn ($record) => $record?->code ?? 'NOVO')
-                    ->columnSpanFull(),
+                    ->columnSpan(fn ($record) => $record === null ? 'full' : 1),
+                Forms\Components\Placeholder::make('created_by_placeholder')
+                    ->label('Criado por')
+                    ->content(fn ($record) => $record?->creatorName() ?? 'Sistema')
+                    ->visible(fn ($record) => $record !== null),
                 Forms\Components\TextInput::make('name')
                     ->label('Nome (Ex: Produtos)')
                     ->required()
@@ -59,7 +63,13 @@ class CustomRecordTypeResource extends Resource
                     ->regex('/[\pL\pN]/u')
                     ->validationMessages(['regex' => 'O nome do cadastro deve conter letras ou números.']),
                 static::managersSelect()
-                    ->helperText('Vale para todos os registros deste cadastro. Pode haver mais de um gestor.'),
+                    ->helperText('Vale para todos os registros deste cadastro. Pode haver mais de um gestor.')
+                    ->hidden(fn (?CustomRecordType $record) => $record?->isProjectType()),
+                Forms\Components\Placeholder::make('project_managers_placeholder')
+                    ->label('Gestores')
+                    ->content(fn (?CustomRecordType $record) => $record?->displayManagers()->pluck('name')->join(', ') ?: 'Sem gestor')
+                    ->helperText('Cada projeto tem os seus gestores, definidos no formulário do próprio projeto.')
+                    ->visible(fn (?CustomRecordType $record) => (bool) $record?->isProjectType()),
                 Forms\Components\Toggle::make('is_active')
                     ->label('Ativo')
                     ->default(true)
@@ -72,7 +82,7 @@ class CustomRecordTypeResource extends Resource
         return $table
             // Macroprocessos não aparece aqui: é mantido pela própria tela e visto pela Cadeia de Valor.
             // O registro continua no banco, de onde vêm o nome, os campos e o relatório dele.
-            ->modifyQueryUsing(fn (Builder $query) => $query->where(
+            ->modifyQueryUsing(fn (Builder $query) => $query->with('managers')->where(
                 fn (Builder $q) => $q->whereNull('model_class')->orWhere('model_class', '!=', Macroprocess::class)
             ))
             ->columns([
@@ -83,10 +93,16 @@ class CustomRecordTypeResource extends Resource
                 Tables\Columns\TextColumn::make('name')
                     ->label('Nome')
                     ->searchable(['name', 'slug']),
-                Tables\Columns\TextColumn::make('managers.name')
+                Tables\Columns\TextColumn::make('managers_list')
                     ->label('Gestores')
+                    ->state(fn (CustomRecordType $record) => $record->displayManagers()->pluck('name')->all())
                     ->badge()
                     ->placeholder('Sem gestor'),
+                Tables\Columns\TextColumn::make('creator.name')
+                    ->label('Criado por')
+                    ->placeholder('Sistema')
+                    ->searchable()
+                    ->sortable(),
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Ativo')
                     ->boolean(),

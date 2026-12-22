@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\HasCreator;
 use App\Concerns\HasCustomFields;
 use App\Concerns\HasSequentialCode;
 use App\Concerns\LogsActivity;
@@ -13,7 +14,7 @@ use Illuminate\Support\Str;
 
 class Client extends Model
 {
-    use HasCustomFields, HasFactory, HasSequentialCode, HasUuids, LogsActivity;
+    use HasCreator, HasCustomFields, HasFactory, HasSequentialCode, HasUuids, LogsActivity;
 
     protected string $sequentialCodePrefix = 'CLI';
 

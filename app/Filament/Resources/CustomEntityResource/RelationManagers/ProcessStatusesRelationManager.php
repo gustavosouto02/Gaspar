@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\CustomEntityResource\RelationManagers;
 
 use App\Filament\Resources\Concerns\LocksProcessStructure;
+use App\Filament\Resources\Concerns\SwitchesSystematizationMode;
 use App\Models\ProcessStatus;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -13,6 +14,7 @@ use Filament\Tables\Table;
 class ProcessStatusesRelationManager extends RelationManager
 {
     use LocksProcessStructure;
+    use SwitchesSystematizationMode;
 
     protected static string $relationship = 'processStatuses';
 

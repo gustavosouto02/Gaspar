@@ -39,7 +39,7 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 - **Exportação Completa em PDF**: Emissão de relatório em PDF de alta qualidade contendo todas as informações da demanda: identificação, datas e SLA, solicitante, responsáveis, descrição, formulário dinâmico de campos customizados, histórico completo de tramitação ("por quem passou"), relatos de tratamento, subdemandas e avaliação. Pode ser aberto no navegador ou baixado diretamente na máquina.
 
 ### 4. Sistema de Notificações por E-mail
-- **Provedor SMTP Homologado**: Integração com **Titan Email / HostGator** (`smtp.titan.email`, porta 465 SSL / 587 TLS).
+- **Qualquer provedor SMTP**: cPanel/HostGator, Titan, Gmail e serviços transacionais, com autenticação por usuário e senha.
 - **Link Direto**: Todos os e-mails contêm botão de ação e **link direto** no corpo do e-mail para abrir e visualizar a demanda no sistema.
 - **Disparos em Tempo Real**:
   - Ao criar e enviar uma demanda para atendimento (notifica solicitante e responsável atribuído).
@@ -61,8 +61,9 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 - Rastreamento estruturado de eventos (`created`, `updated`, `deleted`, `transition`) com captura de valores anteriores e novos em formato JSON, IP do usuário e User-Agent.
 
 ### 7. Instalador e Utilitários de Hospedagem
-- Rotas guiadas para instalação (`/instalar`) e desinstalação (`/desinstalar`) em hospedagens cPanel/HostGator.
-- Rota para gatilho de prazos via Web (`/trigger-deadlines`) para integração com Cron jobs web.
+- Rota guiada para instalação (`/instalar`) em hospedagens cPanel/HostGator; em instalações simples, a desinstalação é feita pelo botão **Desinstalar sistema** no Painel de Controle (somente administrador, com três confirmações e senha).
+- **Alertas de prazo**: um cron diário às 8h de Brasília envia os avisos. A rota `/trigger-deadlines` (administrador logado) força o reenvio.
+- **Configuração de E-mail** no menu Administração, com envio de teste e a resposta do servidor em caso de erro.
 
 ---
 
@@ -70,7 +71,7 @@ O **Gaspar** foi concebido para eliminar a necessidade de alterações manuais n
 
 Para executar o projeto localmente ou em servidor:
 
-- **PHP** >= 8.2 (Recomendado **PHP 8.3**)
+- **PHP** 8.3, 8.4 ou 8.5 conforme o lock atual (testado em 8.4)
 - **Extensões PHP obrigatórias**:
   - `pdo_mysql`, `mbstring`, `openssl`, `curl`, `json`, `fileinfo`, `xml`, `zip`
 - **Composer** >= 2.5
@@ -81,9 +82,7 @@ Para executar o projeto localmente ou em servidor:
 
 ## 📦 Instalação e Implantação no Servidor (Produção)
 
-O Gaspar oferece **dois métodos de instalação**: o método automatizado via `build.sh` (ideal para hospedagens compartilhadas como **HostGator / cPanel**, sem necessidade de terminal SSH) e o método tradicional via CLI/SSH para VPS e servidores dedicados.
-
----
+Para distribuir versões atualizáveis pelo GitHub, siga o [guia de instalação versionada e atualizações](docs/atualizacoes.md). O pacote simples e o checkout de desenvolvimento abaixo não ativam esse mecanismo.
 
 ### Método A: Deploy com `build.sh` (Hospedagem HostGator / cPanel — Sem SSH)
 
@@ -102,60 +101,53 @@ O script executará automaticamente:
 
 #### 2. Enviar para o Servidor (HostGator / cPanel)
 1. Acesse o **cPanel** da sua hospedagem e abra o **Gerenciador de Arquivos**.
-2. Navegue até o diretório onde o sistema ficará (ex: `public_html`, ou na pasta de um subdomínio como `public_html/gaspar`).
+2. Escolha uma pasta nova, fora da raiz pública do site.
 3. Faça o upload do arquivo `gaspar.zip`.
 4. Clique com o botão direito no arquivo e selecione **Extrair (Extract)**.
-5. *(Opcional)* Mova os arquivos extraídos da subpasta `gaspar/` diretamente para a raiz do seu subdomínio/domínio caso queira que ele responda direto no endereço principal.
+5. Configure a raiz web do domínio ou subdomínio para `gaspar/public/`. Mantenha os demais arquivos privados.
 
 #### 3. Configurar Permissões de Escrita
-No cPanel (ou via FTP), garanta que o servidor web possa escrever nos diretórios de cache e logs:
+No cPanel (ou via FTP), permita ao servidor web criar o `.env` e a trava `.managed-installed` na raiz privada, além de escrever nos diretórios de cache e logs.
 - Permissão **775** (ou 755) recursiva nas pastas:
   - `storage/`
   - `bootstrap/cache/`
 
 #### 4. Assistente de Instalação Web (Primeiro Acesso)
-1. Abra o navegador e acesse a URL do seu domínio ou subdomínio (ex: `https://gaspar.seusite.com.br` ou `https://seusite.com.br/gaspar/public`).
+1. Abra o navegador e acesse a URL do seu domínio ou subdomínio (ex: `https://gaspar.seusite.com.br`).
 2. O sistema detectará automaticamente que é a primeira instalação e redirecionará para a tela **`/instalar`**.
 3. Preencha as credenciais do **Banco de Dados MySQL**:
    - **Host do Banco:** geralmente `localhost`
    - **Porta:** padrão `3306`
    - **Nome do Banco:** criado previamente no cPanel (ex: `usuario_gaspar`)
    - **Usuário e Senha do Banco**
-4. Configure o **Provedor de E-mail (SMTP)**:
-   - **Servidor SMTP:** ex: `smtp.titan.email`, `mail.seudominio.com.br` ou `smtp.gmail.com`
-   - **Porta SMTP:** `465` (SSL) ou `587` (TLS)
-   - **Criptografia:** `SSL` (SMTPS) ou `TLS`
-   - **Nome do Remetente:** ex: `Sistema Gaspar`
-   - **Conta / E-mail de Envio (Usuário):** conta criada no cPanel/Titan (ex: `no-reply@seudominio.com.br`)
-   - **Senha do E-mail:** senha da conta de e-mail
-   - **E-mail do Remetente:** opcional (usa a conta de envio automaticamente se vazio)
+4. Configure o **Provedor de E-mail (SMTP)** com os dados do seu provedor (qualquer um):
+   - **Servidor e porta:** normalmente `587` ou `465`; a segurança pode ficar em *Automática*
+   - **Usuário e senha SMTP**
+   - **E-mail do Remetente:** opcional; necessário quando o usuário não é um e-mail (ex: `apikey`)
+   - O servidor pode ficar em branco e ser preenchido depois em **Administração → Configuração de E-mail**
 5. Clique em **Instalar Gaspar**.
-> O assistente criará automaticamente o arquivo `.env` de produção com todas as configurações de banco e e-mail (sem necessidade de editar o `.env` manualmente), executará todas as migrações e criará a trava de segurança `installed.txt`.
+> Use banco vazio e exclusivo. Guarde a senha aleatória exibida ao concluir. O assistente criará automaticamente o arquivo `.env` de produção com todas as configurações de banco e e-mail (sem necessidade de editar o `.env` manualmente), executará todas as migrações e criará a trava de segurança `installed.txt`.
 
 #### 5. Recomendações e Teste de E-mail (SMTP)
 
 | Provedor | Servidor SMTP | Porta | Criptografia | Observações |
 |---|---|---|---|---|
-| **HostGator / Titan Mail** *(Homologado)* | `smtp.titan.email` | `465` | `SSL` | Usar e-mail completo e senha do Titan |
+| **Titan Mail** | `smtp.titan.email` | `465` | `SSL` | Usar e-mail completo e senha do Titan |
 | **cPanel Padrão / Webmail** | `mail.seudominio.com.br` | `465` ou `587` | `SSL` ou `TLS` | Exige certificado SSL ativo no domínio |
 | **Gmail / Google Workspace** | `smtp.gmail.com` | `587` | `TLS` | Requer gerar **Senha de App** de 16 dígitos no Google |
 
-> **✉️ Testando o envio de e-mails em tempo real:**
-> Após logar como Administrador, acesse diretamente no navegador:
-> ```
-> https://seusite.com.br/test-email
-> ```
-> Ou teste para um destinatário específico: `https://seusite.com.br/test-email?to=seuemail@dominio.com`
-> A tela informará imediatamente o resultado do teste ou o diagnóstico exato de erro caso o provedor rejeite a conexão.
+> **✉️ Testando o envio:** em **Administração → Configuração de E-mail**, clique em *Enviar e-mail de teste*. Se o provedor recusar, a resposta dele aparece na tela.
 
-#### 6. Como Atualizar o Sistema em Produção
-Sempre que fizer novas alterações no código ou criar novas migrations:
-1. Gere um novo `gaspar.zip` com `./build.sh` e extraia no servidor sobrescrevendo os arquivos (o arquivo `.env` existente não será apagado).
-2. Acesse pelo navegador a URL especial de atualização:
-   ```
-   https://seu-dominio.com.br/update-system
-   ```
-   Essa rota limpa os caches (`optimize:clear`) e roda as novas migrações de banco de dados (`migrate --force`) de forma automática, sem exigir terminal!
+##### Alertas de prazo (cron diário)
+Crie no cPanel **um** cron diário para as **8h de Brasília**. O cPanel usa o horário do servidor: se ele estiver em UTC, use `0 11 * * *`.
+
+```
+0 8 * * * php /caminho/do/gaspar/artisan app:check-demand-deadlines
+```
+
+#### 6. Atualização de uma instalação existente
+
+O administrador usa **Administração → Atualizações** depois da [preparação inicial](docs/atualizacoes.md). A rota antiga `POST /update-system` retorna 410. Preserve a pasta anterior e o banco. A extração por cima de uma instalação e o uso do assistente para atualizar são incompatíveis com esse fluxo.
 
 ---
 
@@ -199,13 +191,13 @@ DB_DATABASE=gaspar
 DB_USERNAME=root
 DB_PASSWORD=
 
-# Configuração SMTP (Exemplo Titan Mail / HostGator)
+# Configuração SMTP (qualquer provedor)
 MAIL_MAILER=smtp
-MAIL_HOST=smtp.titan.email
-MAIL_PORT=465
+MAIL_SCHEME=smtp
+MAIL_HOST=mail.seu-dominio.com.br
+MAIL_PORT=587
 MAIL_USERNAME=no-reply@seu-dominio.com.br
 MAIL_PASSWORD=SuaSenhaAqui
-MAIL_ENCRYPTION=ssl
 MAIL_FROM_ADDRESS=no-reply@seu-dominio.com.br
 MAIL_FROM_NAME="Sistema Gaspar"
 ```

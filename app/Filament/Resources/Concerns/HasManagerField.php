@@ -48,9 +48,10 @@ trait HasManagerField
      * Seletor de Gestores do Cadastro (zero, um ou mais): só lista usuários ativos com
      * perfil GESTOR. Opcional.
      */
-    protected static function managersSelect(): Select
+    protected static function managersSelect(bool $required = false): Select
     {
         return Select::make('managers')
+            ->required($required)
             ->label('Gestores')
             ->multiple()
             ->relationship(
@@ -82,6 +83,7 @@ trait HasManagerField
                     ->whereNull('deleted_at'),
             ])
             ->validationMessages([
+                'required' => 'Informe ao menos um gestor.',
                 'exists' => 'Selecione apenas usuários Gestor ativos.',
             ]);
     }

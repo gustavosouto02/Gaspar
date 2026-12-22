@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Concerns\HasSequentialCode;
 use App\Concerns\LogsActivity;
+use App\Enums\DemandStatusEnum;
+use App\Enums\InactiveProcessStatusEnum;
 use App\Exceptions\ProcessDeletionBlockedException;
 use App\Services\ProcessVersioningService;
 use Illuminate\Database\Eloquent\Builder;
@@ -197,6 +199,52 @@ class CustomEntity extends Model
             ->orWhere($q->qualifyColumn('is_draft'), true));
     }
 
+    /** Processos inativos: versões antigas (substituídas) ou desativados (is_active = false) */
+    public function scopeInactive(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->where($q->qualifyColumn('is_active'), false)
+            ->orWhere(fn (Builder $old) => $old
+                ->where($old->qualifyColumn('is_current'), false)
+                ->where($old->qualifyColumn('is_draft'), false)));
+    }
+
+    /** Indica se o processo está inativo (versão antiga substituída ou desativado) */
+    public function isInactive(): bool
+    {
+        return ! $this->is_active || (! $this->is_current && ! $this->is_draft);
+    }
+
+    /** Quantidade de demandas pendentes (ativas ou em rascunho); reaproveita withCount quando carregado */
+    public function pendingDemandsCount(): int
+    {
+        if (array_key_exists('pending_demands_count', $this->attributes)) {
+            return (int) $this->attributes['pending_demands_count'];
+        }
+
+        return $this->pendingDemands()->count();
+    }
+
+    /** Status de pendências para processos inativos (null quando ativo) */
+    public function inactiveStatus(): ?InactiveProcessStatusEnum
+    {
+        if (! $this->isInactive()) {
+            return null;
+        }
+
+        return $this->pendingDemandsCount() > 0
+            ? InactiveProcessStatusEnum::WITH_PENDING
+            : InactiveProcessStatusEnum::WITHOUT_PENDING;
+    }
+
+    /** Rótulo exibido do status de processo inativo (com quantidade quando há pendências) */
+    public function inactiveStatusLabel(): ?string
+    {
+        $status = $this->inactiveStatus();
+
+        return $status?->labelWithCount($this->pendingDemandsCount());
+    }
+
     /** Versão 1 do processo (a raiz do histórico de versões) */
     public function rootEntity(): BelongsTo
     {
@@ -292,9 +340,29 @@ class CustomEntity extends Model
             ->withTimestamps();
     }
 
+    /** Demandas vinculadas a esta versão do processo */
+    public function demands(): HasMany
+    {
+        return $this->hasMany(Demand::class, 'entity_id');
+    }
+
+    /** Demandas pendentes (ativas ou em rascunho) vinculadas a esta versão */
+    public function pendingDemands(): HasMany
+    {
+        return $this->demands()->whereIn('status', [
+            DemandStatusEnum::ACTIVE->value,
+            DemandStatusEnum::DRAFT->value,
+        ]);
+    }
+
     /**
      * Transições de situação configuradas para este processo
      */
+    public function fieldPermissions(): HasMany
+    {
+        return $this->hasMany(FieldPermission::class, 'entity_id');
+    }
+
     public function statusTransitions(): HasMany
     {
         return $this->hasMany(StatusTransition::class, 'entity_id')

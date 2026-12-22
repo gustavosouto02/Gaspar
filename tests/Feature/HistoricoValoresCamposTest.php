@@ -67,7 +67,6 @@ class HistoricoValoresCamposTest extends TestCase
                 'entity_id' => $this->processo->id,
                 'custom_field_id' => $campo->id,
                 'process_status_id' => $situacao->id,
-                'process_role_id' => null,
                 'permission' => FieldPermissionEnum::OPTIONAL,
             ]);
         }

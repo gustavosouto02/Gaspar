@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\HasCreator;
 use App\Concerns\HasSequentialCode;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -12,7 +13,7 @@ use Illuminate\Support\Str;
 
 class CustomRecord extends Model
 {
-    use HasFactory, HasUuids, SoftDeletes, HasSequentialCode;
+    use HasCreator, HasFactory, HasSequentialCode, HasUuids, SoftDeletes;
 
     protected string $sequentialCodePrefix = 'REC';
     protected string $sequentialCodeColumn = 'code';
@@ -52,13 +53,5 @@ class CustomRecord extends Model
     public function recordType(): BelongsTo
     {
         return $this->belongsTo(CustomRecordType::class, 'custom_record_type_id');
-    }
-
-    /**
-     * Relacionamento com o usuário criador
-     */
-    public function creator(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'created_by');
     }
 }

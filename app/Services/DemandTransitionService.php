@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\DemandStatusEnum;
 use App\Enums\FieldPermissionEnum;
+use App\Enums\UserRoleEnum;
 use App\Exceptions\DemandTransitionException;
 use App\Models\ActivityLog;
 use App\Models\CustomField;
@@ -159,7 +160,7 @@ class DemandTransitionService
 
     /**
      * Ao voltar para uma situação já percorrida, descarta os valores que ela
-     * não enxerga (oculto para todos os papéis) e que foram gravados depois que
+     * não enxerga (ocultos na matriz) e que foram gravados depois que
      * a demanda saiu dela, ou seja, decisões das etapas seguintes que estão
      * sendo refeitas (ex.: "Aprovação" ao retornar para Licitando). Valores
      * que já existiam quando a demanda saiu da situação são preservados.
@@ -217,15 +218,13 @@ class DemandTransitionService
         $currentStatus = $demand->processStatus;
         $entity = $demand->entity;
 
-        if (! $currentStatus || ! $entity) {
+        if (! $currentStatus || ! $entity || $user->user_role === UserRoleEnum::ADMIN) {
             return;
         }
 
-        $permissions = $this->permissionResolver->resolve($entity, $currentStatus, $user);
-
         $requiredIds = array_keys(array_filter(
-            $permissions,
-            fn (FieldPermissionEnum $permission) => $permission === FieldPermissionEnum::REQUIRED
+            $this->permissionResolver->possiblePermissions($entity, $currentStatus),
+            fn (array $permissions) => in_array(FieldPermissionEnum::REQUIRED, $permissions, true)
         ));
 
         if (empty($requiredIds)) {
