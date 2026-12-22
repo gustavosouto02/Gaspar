@@ -26,15 +26,16 @@ trait HasVersioningHeaderActions
     {
         return Actions\Action::make('edit_structure')
             ->label('Criar nova versão')
-            ->icon('heroicon-o-pencil-square')
-            ->color('warning')
+            ->icon('heroicon-o-document-duplicate')
+            // Secundário: o primário da página é "Editar dados do processo"
+            ->color('gray')
             ->visible(fn () => auth()->user()?->user_role === UserRoleEnum::ADMIN
                 && $this->record->is_current
                 && app(ProcessVersioningService::class)->hasDemands($this->record)
                 && ! $this->draftRecord())
             ->requiresConfirmation()
             ->modalHeading('Criar nova versão do processo')
-            ->modalDescription(fn () => 'Esta versão já tem demandas, por isso a estrutura (campos, situações, transições, permissões e papéis) não pode ser alterada. Será criado um rascunho da versão v'.app(ProcessVersioningService::class)->nextVersionNumber($this->record).', copiado desta. Esta versão continua vigente, recebendo demandas, até você publicar o rascunho; ao publicar, ela passa a ser antiga (intacta, só não abre novas demandas) e as demandas em aberto seguem nela.')
+            ->modalDescription(fn () => 'Esta versão já tem demandas, por isso a estrutura (campos, situações, transições e papéis) não pode ser alterada. Será criado um rascunho da versão v'.app(ProcessVersioningService::class)->nextVersionNumber($this->record).', copiado desta. As permissões de campos continuam editáveis (valem para todas as versões). Esta versão continua vigente, recebendo demandas, até você publicar o rascunho; ao publicar, ela passa a ser antiga (intacta, só não abre novas demandas) e as demandas em aberto seguem nela.')
             ->modalSubmitActionLabel('Criar rascunho')
             ->action(function () {
                 try {

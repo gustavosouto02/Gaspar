@@ -45,7 +45,7 @@ class ProcessRoleResource extends Resource
                     ->label('Nome do Papel')
                     ->required()
                     ->maxLength(255)
-                    ->placeholder('Ex: Aprovador, Demandante, Validador'),
+                    ->placeholder('Ex: Aprovador, Validador'),
 
                 Forms\Components\Textarea::make('description')
                     ->label('Descrição')

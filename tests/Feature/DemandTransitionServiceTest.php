@@ -198,7 +198,6 @@ class DemandTransitionServiceTest extends TestCase
             'entity_id' => $this->entity->id,
             'custom_field_id' => $this->valueField->id,
             'process_status_id' => $this->newStatus->id,
-            'process_role_id' => null,
             'permission' => FieldPermissionEnum::REQUIRED,
         ]);
 

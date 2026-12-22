@@ -50,6 +50,11 @@ class ProjectResource extends Resource
                                             ->label('Data de criação:')
                                             ->content(fn ($record) => $record ? $record->created_at->format('d/m/Y') : '-'),
 
+                                        Forms\Components\Placeholder::make('created_by_placeholder')
+                                            ->label('Criado por:')
+                                            ->content(fn ($record) => $record?->creatorName() ?? 'Sistema')
+                                            ->visible(fn ($record) => $record !== null),
+
                                         Forms\Components\Select::make('status')
                                             ->label('Situação:')
                                             ->options(ProjectStatusEnum::options())
@@ -156,11 +161,7 @@ class ProjectResource extends Resource
                             ->label('Descrição:')
                             ->required()
                             ->columnSpanFull(),
-                        Forms\Components\FileUpload::make('attachments')
-                            ->label('Anexos:')
-                            ->multiple()
-                            ->preserveFilenames()
-                            ->downloadable()
+                        \App\Support\AttachmentUpload::make('attachments', 'project-attachments')
                             ->columnSpanFull(),
                         Forms\Components\Toggle::make('is_active')
                             ->label('Ativo')
@@ -186,7 +187,7 @@ class ProjectResource extends Resource
                 Forms\Components\Section::make('Comentários:')
                     ->schema([
                         Forms\Components\ViewField::make('treatments_timeline')
-                            ->view('filament.forms.components.project-timeline')
+                            ->view('filament.forms.components.comments-timeline')
                             ->visible(fn ($record) => $record !== null)
                             ->columnSpanFull(),
                     ])
@@ -231,6 +232,11 @@ class ProjectResource extends Resource
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Ativo')
                     ->boolean(),
+                Tables\Columns\TextColumn::make('creator.name')
+                    ->label('Criado por')
+                    ->placeholder('Sistema')
+                    ->searchable()
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('created_at')
                     ->dateTime()
                     ->sortable()

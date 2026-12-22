@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\CustomEntityResource\Pages;
 
-use App\Enums\UserRoleEnum;
 use App\Filament\Resources\CustomEntityResource;
 use App\Models\CustomEntity;
 use Filament\Resources\Pages\ViewRecord;
@@ -22,9 +21,15 @@ class ViewProcessKanban extends ViewRecord
 
     public function mount(int|string $record): void
     {
-        abort_unless(auth()->user()?->user_role === UserRoleEnum::ADMIN, 403);
-
         parent::mount($record);
+
+        abort_unless(auth()->user()?->can('view', $this->getRecord()), 403);
+    }
+
+    /** Aberto a qualquer usuário logado; qual versão pode ser vista é a policy "view" */
+    public static function authorizeResourceAccess(): void
+    {
+        abort_unless(auth()->check(), 403);
     }
 
     public static function urlFor(CustomEntity $record): string

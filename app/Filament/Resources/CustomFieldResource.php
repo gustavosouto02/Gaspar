@@ -124,26 +124,26 @@ class CustomFieldResource extends Resource
 
                     Forms\Components\Select::make('lookup_field')
                         ->label('Campo do cadastro')
-                        ->placeholder('Registro inteiro (como hoje)')
+                        ->placeholder('Nome')
                         ->options(fn (Forms\Get $get) => LookupResolver::fieldOptions(
                             $get('lookup_source'),
                             $get('lookup_record_type_id'),
                         ))
                         ->live()
-                        // O campo herda o nome do dado escolhido (ex.: CPF); o admin ainda pode ajustar.
+                        // O campo herda "dado - cadastro" (ex.: CPF - Clientes); o admin ainda pode ajustar.
                         ->afterStateUpdated(function (Forms\Get $get, Forms\Set $set, ?string $state) {
+                            $origin = $get('lookup_source') === LookupResolver::RECORD_TYPE
+                                ? \App\Models\CustomRecordType::whereKey($get('lookup_record_type_id'))->value('name')
+                                : (LookupResolver::sourceOptions()[$get('lookup_source')] ?? null);
                             $label = $state
                                 ? (LookupResolver::fieldOptions($get('lookup_source'), $get('lookup_record_type_id'))[$state] ?? null)
                                 : null;
-                            static::suggestName($get, $set, $label ?? (
-                                $get('lookup_source') === LookupResolver::RECORD_TYPE
-                                    ? \App\Models\CustomRecordType::whereKey($get('lookup_record_type_id'))->value('name')
-                                    : (LookupResolver::sourceOptions()[$get('lookup_source')] ?? null)
-                            ));
+                            // Ex.: "Scrum Master - Projetos"
+                            static::suggestName($get, $set, $label && $origin ? "{$label} - {$origin}" : ($label ?? $origin));
                         })
                         ->disabled(fn (?CustomField $record) => (bool) $record?->hasStoredValues())
                         ->dehydrated()
-                        ->helperText('Escolha o dado do cadastro que o usuário verá, por exemplo o CPF. Em branco, mostra o registro como antes.')
+                        ->helperText('Escolha o dado do cadastro que o usuário verá, por exemplo o CPF. Em "Nome", mostra o nome do registro (nos cadastros próprios, código e nome).')
                         ->visible(fn (Forms\Get $get) => $get('field_type') === \App\Enums\FieldTypeEnum::COMBO->value
                             && filled($get('lookup_source'))
                             && ($get('lookup_source') !== LookupResolver::RECORD_TYPE || filled($get('lookup_record_type_id')))),
@@ -220,11 +220,15 @@ class CustomFieldResource extends Resource
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('name')
+                    ->label('Nome')
                     ->searchable(['name', 'key'])
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('field_type')
                     ->badge()
+                    // Etiqueta neutra: laranja fica reservado para ação e seleção
+                    ->color('gray')
+                    ->formatStateUsing(fn ($state): string => \App\Enums\FieldTypeEnum::badgeLabel($state))
                     ->label('Tipo'),
 
                 Tables\Columns\TextColumn::make('created_at')

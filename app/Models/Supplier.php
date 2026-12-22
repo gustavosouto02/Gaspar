@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\HasCreator;
 use App\Concerns\HasCustomFields;
 use App\Concerns\HasSequentialCode;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -12,7 +13,7 @@ use Illuminate\Support\Str;
 
 class Supplier extends Model
 {
-    use HasCustomFields, HasFactory, HasSequentialCode, HasUuids, SoftDeletes;
+    use HasCreator, HasCustomFields, HasFactory, HasSequentialCode, HasUuids, SoftDeletes;
 
     protected string $sequentialCodePrefix = 'FOR';
 

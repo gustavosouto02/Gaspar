@@ -43,7 +43,7 @@ class MembersRelationManager extends RelationManager
                     ->preload()
                     ->required()
                     ->placeholder('Selecione o papel...')
-                    ->helperText('Ex: Aprovador, Demandante, Validador'),
+                    ->helperText('Ex: Aprovador, Validador'),
             ]);
     }
 

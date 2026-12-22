@@ -58,13 +58,47 @@ class LookupResolver
         ];
     }
 
-    /** Colunas nativas que podem ser escolhidas como dado do vínculo, por cadastro. */
+    /**
+     * Colunas nativas preenchíveis que podem ser escolhidas como dado do vínculo,
+     * por cadastro. Ficam de fora senha, chaves internas, anexos e o que o sistema gera
+     * (código, número, sigla).
+     */
     private const NATIVE_FIELDS = [
-        'client' => ['email' => 'E-mail', 'phone' => 'Telefone'],
-        'user' => ['email' => 'E-mail', 'phone' => 'Telefone'],
-        'supplier' => ['email' => 'E-mail', 'phone' => 'Telefone', 'business' => 'Ramo de atuação'],
-        'project' => ['acronym' => 'Sigla'],
-        'macroprocess' => ['acronym' => 'Sigla'],
+        'client' => [
+            'name' => 'Nome', 'email' => 'E-mail', 'phone' => 'Telefone', 'is_active' => 'Ativo',
+        ],
+        'user' => [
+            'name' => 'Nome', 'email' => 'E-mail', 'phone' => 'Telefone',
+            'user_role' => 'Perfil', 'process_role_id' => 'Perfil de processo', 'is_active' => 'Ativo',
+        ],
+        'supplier' => [
+            'name' => 'Nome', 'email' => 'E-mail', 'phone' => 'Telefone',
+            'business' => 'Ramo de atuação', 'description' => 'Descrição',
+        ],
+        'project' => [
+            'client_id' => 'Cliente', 'name' => 'Nome',
+            'description' => 'Descrição', 'status' => 'Status', 'is_active' => 'Ativo',
+            'start_date_forecast' => 'Início previsto', 'end_date_forecast' => 'Término previsto', 'end_date' => 'Término',
+            'contact_name' => 'Contato', 'sponsor_name' => 'Sponsor', 'scrum_master_name' => 'Scrum Master',
+            'product_owner_name' => 'Product Owner', 'budget' => 'Orçamento', 'spent' => 'Gasto',
+            'sponsor_rating' => 'Avaliação do sponsor', 'sponsor_comment' => 'Comentário do sponsor',
+        ],
+        'macroprocess' => [
+            'name' => 'Nome', 'description' => 'Descrição',
+            'value_chain_function' => 'Função na cadeia de valor', 'manager_id' => 'Gestor', 'is_active' => 'Ativo',
+        ],
+        'process' => [
+            'name' => 'Nome', 'macroprocess_id' => 'Macroprocesso', 'description' => 'Descrição',
+            'purpose' => 'Propósito', 'sla_hours' => 'SLA (horas)', 'manager_id' => 'Gestor', 'is_active' => 'Ativo',
+        ],
+    ];
+
+    /** Colunas que guardam o id de outro cadastro: mostram o nome dele. */
+    private const RELATED_COLUMNS = [
+        'client_id' => 'client',
+        'process_role_id' => 'processRole',
+        'manager_id' => 'manager',
+        'macroprocess_id' => 'macroprocess',
     ];
 
     private const SYSTEM_MODELS = [
@@ -73,6 +107,7 @@ class LookupResolver
         'supplier' => Supplier::class,
         'project' => Project::class,
         'macroprocess' => Macroprocess::class,
+        'process' => CustomEntity::class,
     ];
 
     /**
@@ -116,12 +151,34 @@ class LookupResolver
 
         [$kind, $name] = explode(':', $ref, 2);
         $value = match ($kind) {
-            'native' => isset(self::NATIVE_FIELDS[$this->sourceOf($model)][$name]) ? $model->getAttribute($name) : null,
+            'native' => isset(self::NATIVE_FIELDS[$this->sourceOf($model)][$name]) ? $this->nativeValue($model, $name) : null,
             'custom' => ($model instanceof CustomRecord ? $model->data_json : $model->custom_data)[$name] ?? null,
             default => null,
         };
 
         return is_scalar($value) && filled($value) ? (string) $value : null;
+    }
+
+    /**
+     * Valor de uma coluna nativa já legível: nome do registro relacionado,
+     * rótulo do enum, data em d/m/Y e Sim/Não.
+     */
+    private function nativeValue(Model $model, string $column): mixed
+    {
+        if (isset(self::RELATED_COLUMNS[$column])) {
+            return $model->{self::RELATED_COLUMNS[$column]}?->name;
+        }
+
+        $value = $model->getAttribute($column);
+
+        return match (true) {
+            $value instanceof \BackedEnum => method_exists($value, 'label')
+                ? $value->label()
+                : (method_exists($value, 'options') ? ($value::options()[$value->value] ?? $value->value) : $value->value),
+            $value instanceof \DateTimeInterface => $value->format('d/m/Y'),
+            is_bool($value) => $value ? 'Sim' : 'Não',
+            default => $value,
+        };
     }
 
     private function sourceOf(Model $model): ?string
@@ -142,7 +199,7 @@ class LookupResolver
         $grammar = $query->getQuery()->getGrammar();
 
         return match (true) {
-            $kind === 'native' && isset(self::NATIVE_FIELDS[$source][$name]) => $grammar->wrap($name),
+            $kind === 'native' && isset(self::NATIVE_FIELDS[$source][$name]) && ! isset(self::RELATED_COLUMNS[$name]) => $grammar->wrap($name),
             $kind === 'custom' => $grammar->wrap(($source === self::RECORD_TYPE ? 'data_json' : 'custom_data')."->{$name}"),
             default => null,
         };

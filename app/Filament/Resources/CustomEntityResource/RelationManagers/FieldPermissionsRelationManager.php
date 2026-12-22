@@ -8,7 +8,6 @@ use App\Filament\Resources\Concerns\SwitchesSystematizationMode;
 use App\Filament\Resources\CustomEntityResource\Pages\EditCustomEntity;
 use App\Filament\Resources\CustomEntityResource\Pages\ViewCustomEntity;
 use App\Models\FieldPermission;
-use App\Models\ProcessRole;
 use App\Services\ProcessVersioningService;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -29,9 +28,9 @@ class FieldPermissionsRelationManager extends RelationManager
     protected static string $view = 'filament.resources.custom-entity-resource.relation-managers.field-permissions';
 
     /**
-     * Papel selecionado no topo (null = "Todos os papéis", a linha genérica)
+     * Público da matriz exibida ('participants' = participantes do processo, 'readers' = leitores)
      */
-    public ?string $roleId = null;
+    public string $scope = 'participants';
 
     /**
      * matrix[custom_field_id][process_status_id] = permission (default: READONLY)
@@ -61,36 +60,26 @@ class FieldPermissionsRelationManager extends RelationManager
         $this->loadMatrix();
     }
 
-    /** Só o contexto de edição grava, e apenas enquanto a estrutura da versão está liberada */
+    /**
+     * Só o ADMIN grava, em qualquer versão (vigente, rascunho, com demandas ou antiga): a alteração
+     * vale para todas as versões do processo, então não depende de a estrutura estar liberada
+     */
     public function isReadOnly(): bool
     {
-        return ! $this->isOnEditPage() || $this->isLocked;
+        return ! static::isAdmin();
     }
 
-    protected function isOnEditPage(): bool
+    /** Trocar o público recarrega a matriz correspondente */
+    public function updatedScope(mixed $value): void
     {
-        return is_a($this->getPageClass(), EditCustomEntity::class, true);
-    }
-
-    /** Versão com demandas (ou antiga) */
-    public function getIsLockedProperty(): bool
-    {
-        return app(ProcessVersioningService::class)->isStructureLocked($this->getOwnerRecord());
-    }
-
-    public function getLockedMessageProperty(): ?string
-    {
-        return app(ProcessVersioningService::class)->lockedMessage($this->getOwnerRecord());
-    }
-
-    /**
-     * Trocar o papel recarrega a grade daquele papel
-     */
-    public function updatedRoleId($value): void
-    {
-        $this->roleId = $value === '' ? null : $value;
+        $this->scope = $value === 'readers' ? 'readers' : 'participants';
 
         $this->loadMatrix();
+    }
+
+    public function isReaderScope(): bool
+    {
+        return $this->scope === 'readers';
     }
 
     /** Cada alteração já está gravada: a grade só volta a refletir o banco ao trocar de modo */
@@ -111,14 +100,11 @@ class FieldPermissionsRelationManager extends RelationManager
         return $this->getOwnerRecord()->processStatuses()->withoutConditional()->get();
     }
 
-    public function getRolesProperty()
-    {
-        return ProcessRole::orderBy('name')->pluck('name', 'id');
-    }
-
     public function getPermissionOptionsProperty(): array
     {
-        return FieldPermissionEnum::options();
+        return $this->isReaderScope()
+            ? FieldPermissionEnum::readerOptions()
+            : FieldPermissionEnum::options();
     }
 
     protected function loadMatrix(): void
@@ -127,18 +113,14 @@ class FieldPermissionsRelationManager extends RelationManager
     }
 
     /**
-     * A grade como está gravada, para o papel selecionado
+     * A grade como está gravada no banco (campo x situação) para o público selecionado
      *
      * @return array<string, array<string, string>>
      */
     protected function storedMatrix(): array
     {
         $rows = FieldPermission::where('entity_id', $this->getOwnerRecord()->id)
-            ->when(
-                $this->roleId,
-                fn ($q) => $q->where('process_role_id', $this->roleId),
-                fn ($q) => $q->whereNull('process_role_id'),
-            )
+            ->where('is_reader', $this->isReaderScope())
             ->get();
 
         $matrix = [];
@@ -158,31 +140,20 @@ class FieldPermissionsRelationManager extends RelationManager
     }
 
     /**
-     * Grava a célula assim que ela muda, para o papel selecionado. $key é "campo.situação".
-     * A grade chega do navegador: quem pode gravar, a trava da versão e o pertencimento do
+     * Grava a célula assim que ela muda. $key é "campo.situação".
+     * A grade chega do navegador: quem pode gravar e o pertencimento do
      * campo, da situação e do valor são conferidos aqui, e uma célula recusada volta ao gravado.
      */
     public function updatedMatrix(mixed $value, string $key): void
     {
-        abort_unless(static::isAdmin() && $this->isOnEditPage(), 403);
-
-        // Garantia no servidor: com a estrutura travada nada é gravado
-        if ($this->isLocked) {
-            $this->loadMatrix();
-
-            Notification::make()
-                ->title('Permissões travadas')
-                ->body($this->lockedMessage)
-                ->danger()
-                ->send();
-
-            return;
-        }
+        abort_unless(static::isAdmin(), 403);
 
         [$fieldId, $statusId] = array_pad(explode('.', $key, 2), 2, null);
         $permission = is_string($value) ? FieldPermissionEnum::tryFrom($value) : null;
+        $allowed = array_keys($this->permissionOptions);
 
         if (! $permission
+            || ! in_array($permission->value, $allowed, true)
             || ! $this->fields->contains('id', $fieldId)
             || ! $this->statuses->contains('id', $statusId)) {
             $this->loadMatrix();
@@ -190,18 +161,16 @@ class FieldPermissionsRelationManager extends RelationManager
             return;
         }
 
-        FieldPermission::updateOrCreate(
-            [
-                'entity_id' => $this->getOwnerRecord()->id,
-                'custom_field_id' => $fieldId,
-                'process_status_id' => $statusId,
-                'process_role_id' => $this->roleId,
-            ],
-            ['permission' => $permission->value]
+        app(ProcessVersioningService::class)->syncFieldPermission(
+            $this->getOwnerRecord(),
+            $fieldId,
+            $statusId,
+            $this->isReaderScope(),
+            $permission,
         );
 
         Notification::make()
-            ->title('Permissão salva')
+            ->title('Permissão salva em todas as versões')
             ->success()
             ->duration(2000)
             ->send();

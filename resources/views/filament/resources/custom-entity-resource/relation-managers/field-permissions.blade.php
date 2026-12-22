@@ -15,29 +15,8 @@
         </x-slot>
 
         <div class="space-y-6">
-            @if ($this->isLocked)
-                <div class="rounded-lg border border-warning-300 bg-warning-50 px-4 py-3 text-sm text-warning-800 dark:border-warning-600 dark:bg-warning-950 dark:text-warning-200">
-                    {{ $this->lockedMessage }}
-                </div>
-            @endif
-
-            <div class="max-w-md">
-                <label for="role-selector" class="fi-fo-field-wrp-label inline-flex items-center gap-x-3 text-sm font-medium">
-                    Papel
-                </label>
-                <select
-                    id="role-selector"
-                    wire:model.live="roleId"
-                    class="fi-select-input block w-full rounded-lg border-gray-300 shadow-sm text-sm dark:bg-gray-900 dark:border-gray-700 dark:text-white"
-                >
-                    <option value="">Todos os papéis (regra genérica)</option>
-                    @foreach ($this->roles as $roleId => $roleName)
-                        <option value="{{ $roleId }}">{{ $roleName }}</option>
-                    @endforeach
-                </select>
-                <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    A linha do papel vence a regra genérica. Por padrão, os campos iniciam como "Somente leitura".
-                </p>
+            <div class="rounded-lg border border-info-300 bg-info-50 px-4 py-3 text-sm text-info-800 dark:border-info-600 dark:bg-info-950 dark:text-info-200">
+                As permissões não exigem nova versão: ao alterar, a mudança vale para todas as versões do processo e para as demandas em andamento.
             </div>
 
             @if ($this->fields->isEmpty())
@@ -45,6 +24,27 @@
                     Este processo não possui campos customizados configurados.
                 </p>
             @else
+                <div class="max-w-md">
+                    <label for="scope-selector" class="fi-fo-field-wrp-label inline-flex items-center gap-x-3 text-sm font-medium">
+                        Público
+                    </label>
+                    <select
+                        id="scope-selector"
+                        wire:model.live="scope"
+                        class="fi-select-input block w-full rounded-lg border-gray-300 shadow-sm text-sm dark:bg-gray-900 dark:border-gray-700 dark:text-white"
+                    >
+                        <option value="participants">Participantes do processo</option>
+                        <option value="readers">Leitores</option>
+                    </select>
+                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        @if ($this->isReaderScope())
+                            Aplica-se a usuários fora do processo (exceto administradores e gestores autorizados). Por padrão, os campos iniciam como "Somente leitura".
+                        @else
+                            Por padrão, os campos iniciam como "Somente leitura".
+                        @endif
+                    </p>
+                </div>
+
                 <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
                     <table class="w-full text-sm">
                         <thead class="bg-gray-50 dark:bg-gray-800">

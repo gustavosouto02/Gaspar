@@ -233,6 +233,19 @@ class FilamentPagesSmokeTest extends TestCase
             ->call('save')
             ->assertHasNoFormErrors();
 
+        // Dados da criação ficam travados depois do envio
+        $this->assertNotSame('Titulo editado', $this->demand->fresh()->title);
+    }
+
+    public function test_dados_da_criacao_so_editam_em_rascunho(): void
+    {
+        $this->demand->update(['status' => \App\Enums\DemandStatusEnum::DRAFT]);
+
+        Livewire::test(EditDemand::class, ['record' => $this->demand->getKey()])
+            ->fillForm(['title' => 'Titulo editado'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
         $this->assertSame('Titulo editado', $this->demand->fresh()->title);
     }
 

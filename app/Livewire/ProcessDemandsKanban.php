@@ -2,7 +2,6 @@
 
 namespace App\Livewire;
 
-use App\Enums\UserRoleEnum;
 use App\Models\CustomEntity;
 use App\Services\ProcessKanbanBoard;
 use Illuminate\Contracts\View\View;
@@ -10,7 +9,7 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
- * Seção "Quadro de demandas" da página do processo (somente leitura, só ADMIN).
+ * Seção "Quadro de demandas" da página do processo (somente leitura, para qualquer usuário que possa ver o processo).
  */
 class ProcessDemandsKanban extends Component
 {
@@ -23,7 +22,7 @@ class ProcessDemandsKanban extends Component
 
     public function mount(string $entityId, bool $fullscreen = false): void
     {
-        abort_unless(auth()->user()?->user_role === UserRoleEnum::ADMIN, 403);
+        abort_unless(auth()->user()?->can('view', CustomEntity::findOrFail($entityId)), 403);
 
         $this->entityId = $entityId;
         $this->fullscreen = $fullscreen;
@@ -31,9 +30,9 @@ class ProcessDemandsKanban extends Component
 
     public function render(ProcessKanbanBoard $board): View
     {
-        abort_unless(auth()->user()?->user_role === UserRoleEnum::ADMIN, 403);
-
         $entity = CustomEntity::findOrFail($this->entityId);
+
+        abort_unless(auth()->user()?->can('view', $entity), 403);
 
         return view('livewire.process-demands-kanban', [
             'entity' => $entity,

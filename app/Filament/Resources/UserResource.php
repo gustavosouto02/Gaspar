@@ -7,19 +7,22 @@ use App\Filament\Resources\Concerns\CustomFieldsRelationManager;
 use App\Filament\Resources\Concerns\HasRecordTypeLabel;
 use App\Filament\Resources\UserResource\Pages;
 use App\Models\User;
+use App\Support\InitialAccess;
 use App\Support\PhoneInput;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Forms\Form; // Importação corrigida para o password rule
-use Filament\Resources\Pages\CreateRecord;
+use Filament\Forms\Form;
+use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Collection;
 
 class UserResource extends Resource
@@ -52,6 +55,12 @@ class UserResource extends Resource
                     ->label('Data de criação')
                     ->content(fn ($record) => $record?->created_at ? $record->created_at->format('d/m/Y') : '-'),
 
+                Placeholder::make('created_by_placeholder')
+                    ->label('Criado por')
+                    ->content(fn ($record) => $record?->creatorName() ?? 'Sistema')
+                    ->visible(fn ($record) => $record !== null)
+                    ->columnSpanFull(),
+
                 TextInput::make('name')
                     ->label('Nome')
                     ->required()
@@ -61,18 +70,22 @@ class UserResource extends Resource
                     ->label('E-mail')
                     ->email()
                     ->required()
-                    ->unique(ignoreRecord: true),
+                    ->unique(ignoreRecord: true)
+                    ->validationMessages(['unique' => 'Este e-mail já está em uso (talvez por um usuário excluído: use o filtro "Excluídos" na lista para restaurá-lo ou excluí-lo definitivamente).']),
 
                 PhoneInput::make('phone')
                     ->label('Fone'),
 
+                // No cadastro a senha provisória é gerada pelo sistema. Na edição, o admin
+                // só preenche se quiser definir outra (o usuário a troca no próximo acesso).
                 TextInput::make('password')
                     ->label('Senha')
                     ->password()
-                    ->required(fn ($livewire) => $livewire instanceof CreateRecord)
-                    ->dehydrateStateUsing(fn ($state) => filled($state) ? bcrypt($state) : null)
+                    ->revealable()
+                    ->rule(InitialAccess::rule())
+                    ->helperText('Deixe em branco para manter a senha atual.')
                     ->dehydrated(fn ($state) => filled($state))
-                    ->hidden(fn ($livewire) => $livewire instanceof ViewRecord),
+                    ->visible(fn ($livewire) => $livewire instanceof EditRecord),
 
                 Select::make('user_role')
                     ->label('Perfil')
@@ -144,16 +157,32 @@ class UserResource extends Resource
                     ->label('Ativo')
                     ->boolean(),
 
+                TextColumn::make('creator.name')
+                    ->label('Criado por')
+                    ->placeholder('Sistema')
+                    ->searchable()
+                    ->sortable(),
+
                 TextColumn::make('created_at')
                     ->label('Criado em')
                     ->dateTime('d/m/Y H:i'),
+            ])
+            ->filters([
+                Tables\Filters\TrashedFilter::make()->label('Excluídos'),
             ])
             ->actions([
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make(),
                 Tables\Actions\DeleteAction::make(),
+                Tables\Actions\RestoreAction::make(),
+                Tables\Actions\ForceDeleteAction::make(),
             ])
             ->recordUrl(fn (User $record): string => Pages\ViewUser::getUrl(['record' => $record]));
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->withoutGlobalScopes([SoftDeletingScope::class]);
     }
 
     public static function getRelations(): array

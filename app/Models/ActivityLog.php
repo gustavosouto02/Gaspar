@@ -67,7 +67,13 @@ class ActivityLog extends Model
             }
             $record = $query->find($this->auditable_id);
             if ($record) {
-                return (string) ($record->code ?? $record->number ?? $this->auditable_id);
+                $code = match (true) {
+                    $record instanceof DemandComment => $record->demand?->code,
+                    $record instanceof ProjectProgress => $record->project?->number,
+                    default => null,
+                };
+
+                return (string) ($code ?? $record->code ?? $record->number ?? $this->auditable_id);
             }
         }
 
