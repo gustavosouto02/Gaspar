@@ -186,7 +186,7 @@ class ProjectResource extends Resource
                 Forms\Components\Section::make('Comentários:')
                     ->schema([
                         Forms\Components\ViewField::make('treatments_timeline')
-                            ->view('filament.forms.components.project-timeline')
+                            ->view('filament.forms.components.comments-timeline')
                             ->visible(fn ($record) => $record !== null)
                             ->columnSpanFull(),
                     ])

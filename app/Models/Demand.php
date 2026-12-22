@@ -121,8 +121,8 @@ class Demand extends Model
         return $this->status === DemandStatusEnum::DRAFT ? null : $this->sla_due_at;
     }
 
-    /** Subdemanda só sob demanda principal (um único nível) e ainda não finalizada */
-    public function acceptsSubdemands(): bool
+    /** Indica se a demanda ainda está aberta (não encerrada, cancelada, avaliada nem concluída) */
+    public function isOpen(): bool
     {
         $finished = [
             DemandStatusEnum::CLOSED,
@@ -131,11 +131,16 @@ class Demand extends Model
             DemandStatusEnum::COMPLETED,
         ];
 
-        return $this->parent_demand_id === null
-            && ! in_array($this->status, $finished, true)
+        return ! in_array($this->status, $finished, true)
             && ! $this->processStatus?->isClosed()
             && ! $this->processStatus?->isCanceled()
             && ! $this->processStatus?->isEvaluated();
+    }
+
+    /** Subdemanda só sob demanda principal (um único nível) e ainda não finalizada */
+    public function acceptsSubdemands(): bool
+    {
+        return $this->parent_demand_id === null && $this->isOpen();
     }
 
     /** Só quem salvou o rascunho pode enviá-lo (vale inclusive para ADMIN) */
