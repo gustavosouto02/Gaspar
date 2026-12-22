@@ -169,10 +169,14 @@ class ProcessKanbanTest extends TestCase
             ->assertDontSee('Condicional');
     }
 
-    public function test_apenas_admin_acessa_a_secao(): void
+    public function test_gestor_consulta_o_quadro_vigente_mas_nao_um_rascunho(): void
     {
         $this->actingAs(User::factory()->create(['user_role' => UserRoleEnum::GESTOR, 'is_active' => true]));
 
+        Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])
+            ->assertSuccessful()->assertSee('Quadro de demandas');
+
+        $this->processo->forceFill(['is_draft' => true, 'is_current' => false])->save();
         Livewire::test(ProcessDemandsKanban::class, ['entityId' => $this->processo->id])->assertForbidden();
     }
 
@@ -201,11 +205,15 @@ class ProcessKanbanTest extends TestCase
             ->assertSee('Abrir em nova aba');
     }
 
-    public function test_pagina_em_tela_cheia_e_negada_a_quem_nao_e_admin(): void
+    public function test_gestor_consulta_a_tela_cheia_mas_nao_uma_versao_antiga(): void
     {
         $this->actingAs(User::factory()->create(['user_role' => UserRoleEnum::GESTOR, 'is_active' => true]));
 
-        $this->get(CustomEntityResource::getUrl('kanban', ['record' => $this->processo]))->assertForbidden();
+        $url = CustomEntityResource::getUrl('kanban', ['record' => $this->processo]);
+        $this->get($url)->assertOk()->assertSeeLivewire(ProcessDemandsKanban::class);
+
+        $this->processo->forceFill(['is_current' => false])->save();
+        $this->get($url)->assertForbidden();
     }
 
     public function test_encerrar_pelo_fluxo_mantem_encerrada_e_nao_trava_a_exclusao_da_versao(): void

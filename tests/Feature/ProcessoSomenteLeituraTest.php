@@ -143,7 +143,7 @@ class ProcessoSomenteLeituraTest extends TestCase
     }
 
     #[DataProvider('perfisSemAdmin')]
-    public function test_usuario_sem_admin_abre_o_processo_vigente_sem_kanban_nem_acoes(UserRoleEnum $perfil): void
+    public function test_usuario_sem_admin_abre_o_processo_vigente_com_kanban_sem_acoes_de_edicao(UserRoleEnum $perfil): void
     {
         $this->comoUsuario($perfil);
 
@@ -154,8 +154,8 @@ class ProcessoSomenteLeituraTest extends TestCase
             // A trilha volta ao macroprocesso, nunca à listagem (que daria 403)
             ->assertSee('href="'.MacroprocessResource::getUrl('view', ['record' => $this->macro]).'"', false)
             ->assertDontSee('href="'.CustomEntityResource::getUrl('index').'"', false)
-            ->assertDontSeeLivewire(ProcessDemandsKanban::class)
-            ->assertDontSee('Quadro de demandas');
+            ->assertSeeLivewire(ProcessDemandsKanban::class)
+            ->assertSee('Quadro de demandas');
 
         $pagina = Livewire::test(ViewCustomEntity::class, ['record' => $this->processo->id])
             ->assertSuccessful()
