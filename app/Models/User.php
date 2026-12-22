@@ -37,6 +37,7 @@ class User extends Authenticatable implements FilamentUser
         'name',
         'email',
         'password',
+        'must_change_password',
         'user_role',
         'phone',
         'process_role_id',
@@ -89,6 +90,7 @@ class User extends Authenticatable implements FilamentUser
             'password' => 'hashed',
             'user_role' => UserRoleEnum::class,
             'is_active' => 'boolean',
+            'must_change_password' => 'boolean',
         ];
     }
 
