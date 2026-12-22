@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Concerns\LogsActivity;
 use App\Enums\FieldPermissionEnum;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -13,6 +14,13 @@ use Illuminate\Support\Str;
 class FieldPermission extends Model
 {
     use HasFactory, HasUuids, LogsActivity;
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope('matrix', fn (Builder $query) => $query
+            ->where('field_permissions.in_matrix', true)
+            ->whereNull('field_permissions.process_role_id'));
+    }
 
     protected $fillable = [
         'entity_id',
