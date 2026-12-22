@@ -45,7 +45,11 @@ class CustomRecordTypeResource extends Resource
                 Forms\Components\Placeholder::make('code_placeholder')
                     ->label('Número')
                     ->content(fn ($record) => $record?->code ?? 'NOVO')
-                    ->columnSpanFull(),
+                    ->columnSpan(fn ($record) => $record === null ? 'full' : 1),
+                Forms\Components\Placeholder::make('created_by_placeholder')
+                    ->label('Criado por')
+                    ->content(fn ($record) => $record?->creatorName() ?? 'Sistema')
+                    ->visible(fn ($record) => $record !== null),
                 Forms\Components\TextInput::make('name')
                     ->label('Nome (Ex: Produtos)')
                     ->required()
@@ -94,6 +98,11 @@ class CustomRecordTypeResource extends Resource
                     ->state(fn (CustomRecordType $record) => $record->displayManagers()->pluck('name')->all())
                     ->badge()
                     ->placeholder('Sem gestor'),
+                Tables\Columns\TextColumn::make('creator.name')
+                    ->label('Criado por')
+                    ->placeholder('Sistema')
+                    ->searchable()
+                    ->sortable(),
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Ativo')
                     ->boolean(),

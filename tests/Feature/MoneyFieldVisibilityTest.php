@@ -424,7 +424,7 @@ class MoneyFieldVisibilityTest extends TestCase
     // Cadastros dinâmicos (data_json)
     // ------------------------------------------------------------------
 
-    private function cadastroComValor(): array
+    private function cadastroComValor(?User $criador = null): array
     {
         $cadastro = CustomRecordType::create(['name' => 'Equipamentos', 'slug' => 'equipamentos', 'is_system' => false]);
         $cadastro->managers()->attach([$this->gestorProcesso->id, $this->gestorOutro->id]);
@@ -440,7 +440,7 @@ class MoneyFieldVisibilityTest extends TestCase
 
         $registro = CustomRecord::create([
             'custom_record_type_id' => $cadastro->id,
-            'created_by' => $this->admin->id,
+            'created_by' => ($criador ?? $this->admin)->id,
             'data_json' => ['modelo' => 'Impressora X', 'preco_unit' => '800'],
         ]);
 
@@ -729,9 +729,8 @@ class MoneyFieldVisibilityTest extends TestCase
 
     public function test_executor_ve_e_edita_o_valor_no_registro_do_cadastro_mas_nao_na_listagem(): void
     {
-        [$cadastro, $registro] = $this->cadastroComValor();
         // Só o criador (ou admin) edita o registro
-        $registro->forceFill(['created_by' => $this->executor->id])->save();
+        [$cadastro, $registro] = $this->cadastroComValor($this->executor);
         $colunas = fn () => array_keys(
             Livewire::test(ListCustomRecords::class, ['type_id' => $cadastro->id])->instance()->getTable()->getColumns()
         );
