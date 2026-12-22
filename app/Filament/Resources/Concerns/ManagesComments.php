@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Concerns;
 
 use App\Models\Demand;
 use App\Models\Project;
+use App\Services\CommentMentions;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -52,6 +53,15 @@ trait ManagesComments
             ->with('user.processRole')
             ->latest('id')
             ->get();
+    }
+
+    public function mentionableUsers(): Collection
+    {
+        if (! $this->record) {
+            return collect();
+        }
+
+        return CommentMentions::participants($this->record);
     }
 
     public function startEditingComment(string $commentId): void
