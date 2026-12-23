@@ -76,6 +76,7 @@ cmp "$HOME/.config/gaspar/release.pub" .github/release.pub &&
 composer install
 php vendor/bin/phpunit --do-not-cache-result
 python3 -B .github/scripts/test_release.py
+node tests/Integration/browser-progress.mjs
 GASPAR_MYSQL_BIN=/caminho/para/mysql/bin tests/Integration/updates-mysql.sh
 ```
 

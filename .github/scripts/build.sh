@@ -46,6 +46,7 @@ while read -r sha; do
         composer install --no-interaction --prefer-dist --no-progress
         php vendor/bin/phpunit --do-not-cache-result
         if (( ${#missing[@]} == 0 )); then
+            node tests/Integration/browser-progress.mjs
             ./build.sh
             mv gaspar.zip "$OLDPWD/prepared/$sha.zip"
         fi
