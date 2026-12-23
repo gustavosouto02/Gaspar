@@ -30,7 +30,7 @@ a:not([hidden]){display:block;text-align:center}
 const step = document.getElementById('step'), bar = document.getElementById('bar')
 const note = document.getElementById('note'), retry = document.getElementById('retry'), back = document.getElementById('back')
 const key = 'gaspar-progress'
-let ticket = <?= json_encode($ticket, JSON_HEX_TAG) ?>
+let ticket = <?= json_encode($ticket, JSON_HEX_TAG) ?>;
 try {
     if (ticket) sessionStorage.setItem(key, ticket)
     else ticket = sessionStorage.getItem(key)
