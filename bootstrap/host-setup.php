@@ -29,6 +29,7 @@ try {
     $app = require "$base/bootstrap/app.php";
     $app->instance('request', Request::capture());
     $app->make(Kernel::class)->bootstrap();
+    $GLOBALS['gasparDebug'] = config('app.debug');
     config(['app.debug' => false, 'cache.default' => 'file', 'session.driver' => 'file']);
 } catch (Throwable $e) {
     gasparStop('Não foi possível abrir a versão assinada. Confira o ZIP, o PHP e o arquivo .env original.');
@@ -40,6 +41,12 @@ $needsDatabase = false;
 $token = bin2hex(random_bytes(32));
 $version = $inventory['tag'];
 try {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        ignore_user_abort(true);
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+    }
     if ($pending) {
         app(BrowserInstallation::class)->activate($pending, $pending['database']);
         $success = true;

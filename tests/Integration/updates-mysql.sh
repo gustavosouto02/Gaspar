@@ -85,3 +85,5 @@ schema=$(sed -n 's/^DB_DATABASE=//p' current/.env)
 if update v1.1.0 --apply; then exit 1; fi
 if php versions/gaspar/artisan --version; then exit 1; fi
 echo 'OK — instalação, proteção de banco populado, bloqueio, ensaio, ativação, anexos e versão anterior.'
+
+bash "$repo/tests/Integration/hosted-browser.sh"

@@ -56,7 +56,8 @@ final class HostedDatabase
             Release::check(fwrite($stream, $line) === strlen($line), 'Gravação do backup interrompida.');
         };
         try {
-            $write("SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n");
+            $write("SET NAMES utf8mb4;\nSET SQL_MODE='NO_AUTO_VALUE_ON_ZERO';\nSET FOREIGN_KEY_CHECKS=0;\n");
+            $target?->statement("SET SESSION sql_mode = CONCAT_WS(',', @@sql_mode, 'NO_AUTO_VALUE_ON_ZERO')");
             $target?->statement('SET FOREIGN_KEY_CHECKS=0');
             foreach ($tables as $row) {
                 $name = $row->tbl;
@@ -68,12 +69,22 @@ final class HostedDatabase
                 $write($ddl.";\n");
                 $target?->statement($ddl);
                 $target?->statement("INSERT INTO `$name` SELECT * FROM `$source`.`$name`");
+                // Um literal hexadecimal em coluna numérica vira o código do caractere.
+                // Convertemos os textos e números para strings e mantemos binários como bytes.
+                $binary = array_map(
+                    fn ($column) => preg_match('/binary|blob|^bit$/i', $column->kind) === 1,
+                    DB::select('SELECT DATA_TYPE AS kind FROM information_schema.columns
+                        WHERE table_schema = DATABASE() AND table_name = ? ORDER BY ORDINAL_POSITION', [$name])
+                );
                 $pdo = DB::connection()->getPdo();
                 $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
                 try {
                     $rows = $pdo->query("SELECT * FROM `$name`");
                     while ($values = $rows->fetch(PDO::FETCH_NUM)) {
-                        $values = array_map(static fn ($v) => $v === null ? 'NULL' : "X'".bin2hex((string) $v)."'", $values);
+                        foreach ($values as $index => $value) {
+                            $hex = "X'".bin2hex((string) $value)."'";
+                            $values[$index] = $value === null ? 'NULL' : ($binary[$index] ? $hex : "CONVERT($hex USING utf8mb4)");
+                        }
                         $write("INSERT INTO `$name` VALUES (".implode(',', $values).");\n");
                     }
                     $rows->closeCursor();

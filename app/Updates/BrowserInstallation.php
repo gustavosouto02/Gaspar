@@ -48,7 +48,7 @@ final class BrowserInstallation
     public static function requirements(): void
     {
         $env = Dotenv::parse(file_get_contents(base_path('.env')));
-        Release::check(! app()->configurationIsCached() && ! config('app.debug') && app()->environment('production')
+        Release::check(! app()->configurationIsCached() && ! ($GLOBALS['gasparDebug'] ?? config('app.debug')) && app()->environment('production')
             && config('app.key') && ($env['APP_KEY'] ?? '') === config('app.key')
             && ($env['DB_DATABASE'] ?? '') === config('database.connections.mysql.database')
             && empty($env['DB_URL']) && config('queue.default') === 'sync'
@@ -106,6 +106,7 @@ final class BrowserInstallation
                 && trim(file_get_contents("$target/bootstrap/release.pub")) === $key,
                 'Esta versão precisa de instalação assistida.');
             Release::check(copy("$source/.env", "$target/.env") && chmod("$target/.env", 0600), 'Falha na cópia do .env.');
+            unlink("$op/package.zip");
             self::put("$target/.candidate", $id);
             $token = bin2hex(random_bytes(32));
             self::put("$root/pending.json", json_encode($event + [
@@ -154,11 +155,14 @@ final class BrowserInstallation
             LocalData::files("$op/app", "$target/storage/app");
             Release::audit($target, $release);
             $env = Dotenv::parse(file_get_contents("$op/.env"));
+            $changed = $env['DB_DATABASE'] !== $active;
             $env['DB_DATABASE'] = $active;
             self::put("$op/next.env", file_get_contents("$op/.env"));
-            Release::check(EnvFile::update(['DB_DATABASE' => $active], "$op/next.env")
+            Release::check(! $changed || EnvFile::update(['DB_DATABASE' => $active], "$op/next.env")
                 && is_file("$op/next.env"), 'Confira a configuração do banco.');
             Release::check($env === Dotenv::parse(file_get_contents("$op/next.env")), 'A configuração da candidata divergiu.');
+            Release::check(hash_file('sha256', "$source/.env") === hash_file('sha256', "$op/.env"),
+                'O arquivo de configuração mudou. Verifique o site antigo.');
             self::put("$target/.managed-installed", 'installed');
             self::put("$target/.managed", 'browser');
             self::put("$target/.env", file_get_contents("$op/next.env"));

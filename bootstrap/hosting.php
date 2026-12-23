@@ -1,8 +1,6 @@
 <?php
 
 // O diretório público de entrada não muda. A seleção acontece antes de carregar o Laravel.
-use App\Updates\Release;
-
 $home = dirname(__DIR__);
 $state = "$home/.gaspar";
 $base = $home;

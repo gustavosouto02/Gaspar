@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\UserRoleEnum;
 use App\Filament\Pages\Updates;
 use App\Models\User;
+use App\Updates\BrowserInstallation;
 use App\Updates\Release;
 use App\Updates\Repository;
 use App\Updates\UpdateManager;
@@ -30,6 +31,20 @@ class UpdatesTest extends TestCase
         Livewire::test(Updates::class)->assertOk()->assertActionHidden('apply')->assertActionHidden('check');
     }
 
+    public function test_browser_setup_requires_an_active_admin_with_a_permanent_password(): void
+    {
+        $user = User::factory()->create(['user_role' => UserRoleEnum::ADMIN, 'is_active' => true,
+            'password' => bcrypt('secret'), 'must_change_password' => false]);
+        $this->assertTrue(BrowserInstallation::admin($user->email, 'secret'));
+        $this->assertFalse(BrowserInstallation::admin($user->email, 'wrong'));
+        foreach (['must_change_password' => true, 'is_active' => false, 'user_role' => UserRoleEnum::VIEWER] as $field => $value) {
+            $old = $user->$field;
+            $user->forceFill([$field => $value])->save();
+            $this->assertFalse(BrowserInstallation::admin($user->email, 'secret'));
+            $user->forceFill([$field => $old])->save();
+        }
+    }
+
     public function test_signed_manifest_detects_tampering(): void
     {
         $pair = sodium_crypto_sign_keypair();
@@ -44,7 +59,7 @@ class UpdatesTest extends TestCase
     public function test_rejects_paths_to_local_data_and_outside_candidate(): void
     {
         Release::path('.env.example');
-        foreach (['.env', 'storage/app/installed.txt', 'bootstrap/cache/config.php', '/tmp/a', '../a', 'a/../b',
+        foreach (['.env', '.candidate', '.gaspar/active', 'storage/app/installed.txt', 'bootstrap/cache/config.php', '/tmp/a', '../a', 'a/../b',
             'public/storage/file', 'C:\\test', "a\0b", 'database/database.sqlite'] as $path) {
             try {
                 Release::path($path);

@@ -42,7 +42,7 @@ final class Release
     public static function path(string $name): void
     {
         self::check(! preg_match('~(^/|[\\\\:\x00-\x1f]|(^|/)\.{0,2}(/|$))~', $name)
-            && ! preg_match('~^(?:\.env(?!\.example$)|\.managed|storage(?:/|$)|bootstrap/cache/|public/storage(?:/|$)|database/[^/]*\.sqlite|release\.(json|sig)$)~i', $name),
+            && ! preg_match('~^(?:\.env(?!\.example$)|\.managed|\.candidate|\.gaspar(?:/|$)|storage(?:/|$)|bootstrap/cache/|public/storage(?:/|$)|database/[^/]*\.sqlite|release\.(json|sig)$)~i', $name),
             'Caminho proibido no pacote.');
     }
 

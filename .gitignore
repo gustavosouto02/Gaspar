@@ -32,3 +32,5 @@ Thumbs.db
 /bootstrap/release.pub
 /.github/scripts/__pycache__/
 /prepared/
+
+/entrega-hostgator/
