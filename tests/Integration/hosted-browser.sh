@@ -9,6 +9,10 @@ cd "$work"
 db=("$GASPAR_MYSQL_BIN/mysql" --no-defaults -uroot --socket="$work/mysql.sock")
 password=$(php -r 'echo password_hash("Teste123", PASSWORD_BCRYPT);')
 "${db[@]}" gaspar_lab -e "UPDATE users SET password='$password', must_change_password=0, is_active=1;
+    CREATE TABLE lote_prova (id int PRIMARY KEY, texto varchar(40)) ENGINE=InnoDB;
+    INSERT INTO lote_prova WITH RECURSIVE sequencia AS (SELECT 1 AS n UNION ALL SELECT n+1 FROM sequencia WHERE n<1000)
+        SELECT n,CONCAT('Dado ',n) FROM sequencia;
+    INSERT INTO lote_prova VALUES(1001,'Última linha');
     CREATE DATABASE restaurado; CREATE DATABASE teste_falha; CREATE DATABASE teste_ok; CREATE DATABASE teste_inicio;"
 php=(php -d disable_functions=symlink,proc_open,exec,passthru,shell_exec,system)
 host="$work/gaspar-novo/gaspar"
@@ -31,22 +35,50 @@ stop_web() {
 }
 trap 'if [[ -n ${web:-} ]]; then stop_web; fi' EXIT
 confirm() {
+    curl -fsS -c cookie -o page "$url/"
     token=$(sed -n 's/.*name="token" value="\([a-f0-9]*\)".*/\1/p' page)
     test -n "$token"
-    test "$(curl -sS -b cookie -c cookie -o page -w '%{http_code}' \
-        -d "email=admin@gaspar.com&backup=1&token=$token&password=$1&database=$2" "$url/")" = "$3"
+    result=$(curl -sS -b cookie -c cookie -o page -w '%{http_code}' \
+        -d "email=admin@gaspar.com&backup=1&token=$token&password=$1&database=$2" "$url/")
+    if [[ "$result" == 200 ]]; then
+        sed -n 's/^let ticket = "\([a-f0-9]*\)".*/\1/p' page | tr -d '\n' > ticket
+        test -s ticket
+        activate "$3"
+    else
+        test "$result" = "$3"
+    fi
 }
 run_php() {
     (cd "$host" && "${php[@]}" "$repo/tests/Integration/hosted-browser.php" "$@")
 }
 activate() {
-    test "$(curl -sS -o page -w '%{http_code}' --data-urlencode ticket@ticket "$url/gaspar-ativar")" = "$1"
+    local result i paused=0
+    for i in {1..150}; do
+        result=$(curl -sS -o page -w '%{http_code}' --data-urlencode ticket@ticket "$url/gaspar-etapa")
+        if [[ "$result" != 200 ]] || grep -q '"done":true' page; then
+            if [[ "$result" != "$1" ]]; then
+                head -c 350 page
+                tail -10 "$work/web.log" | cut -c1-180
+                exit 1
+            fi
+            if [[ "$result" == 200 ]]; then test "$paused" = 1; fi
+            return
+        fi
+        grep -q '"done":false' page
+        if grep -q 'Salvando os anexos' page; then
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/admin/login")" = 503
+            test "$(curl -sS -o /dev/null -w '%{http_code}' -d 'ticket=invalido' "$url/gaspar-etapa")" = 403
+            curl -fsS -o /dev/null "$url/gaspar-progresso"
+            paused=1
+        fi
+    done
+    exit 1
 }
 prepare v1.0.0
 confirm senha_errada '' 422
 test ! -e "$host/.gaspar/active"
 confirm Teste123 '' 200
-grep -q 'Versão ativada' page
+grep -q '"done":true' page
 test "$(cat "$host/.gaspar/active")" = initial
 "${db[@]}" restaurado < "$(find "$host/.gaspar/operations" -name backup.sql)"
 run_php restore
@@ -57,7 +89,7 @@ test "$(cat "$host/.gaspar/active")" = initial
 activate 403
 run_php v1.1.0 teste_ok
 activate 200
-grep -q 'Versão ativada' page
+grep -q '"done":true' page
 activate 403
 curl -fsS -o page "$url/admin/login"
 test "$(curl -fsS "$url/storage/prova.txt")" = preservado
@@ -74,7 +106,7 @@ prepare v1.1.0
 grep -q 'name="database"' page
 confirm Teste123 gaspar_lab 422
 confirm Teste123 restaurado 422
-grep -q 'já contém dados' page
+grep -q 'banco auxiliar' page
 test ! -e "$host/.gaspar/active"
 confirm Teste123 teste_inicio 200
 grep -q '^DB_DATABASE=teste_inicio$' "$host/.env"

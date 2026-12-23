@@ -39,7 +39,7 @@ final class BrowserInstallation
             && rename($tmp, $file), 'Não foi possível salvar a configuração privada.');
     }
 
-    private static function folder(string $path): void
+    public static function folder(string $path): void
     {
         Release::check(! is_link($path) && (is_dir($path) || mkdir($path, 0700)) && is_writable($path),
             'Confira as permissões de escrita da pasta privada.');
@@ -78,49 +78,18 @@ final class BrowserInstallation
         return $user && ! ($user->must_change_password ?? false) && password_verify($password, $user->password);
     }
 
-    // O painel prepara a versão em uma pasta isolada. A requisição seguinte carrega o novo Laravel.
     public function stage(array $plan, ?string $database, ?string $local = null): string
     {
-        $root = self::state();
-        $source = base_path();
-        $lock = fopen("$root/update.lock", 'c');
-        Release::check(flock($lock, LOCK_EX | LOCK_NB) && self::active() === $source, 'Há outra atualização em andamento.');
         self::requirements();
         LocalData::schema();
-        $key = self::key();
-        $current = Release::read($source, $key);
-        $repo = app(Repository::class);
-        $verified = $repo->plan($plan['tag'], $key, $local);
-        Release::check($verified == $plan, 'Os pacotes mudaram. Consulte a versão novamente.');
-        Release::audit($source, $current);
-        $id = bin2hex(random_bytes(8));
-        $op = "$root/operations/$id";
-        $target = "$root/versions/$id";
-        self::folder($op);
-        $event = ['id' => $id, 'from' => $current['tag'], 'to' => $plan['tag']];
-        self::record($event, 'Preparando');
-        try {
-            $repo->download($verified, "$op/package.zip", $local);
-            $candidate = Release::stage("$op/package.zip", $source, $target, $key, $plan['tag']);
-            Release::check(isset($candidate['files']['app/Updates/BrowserInstallation.php'])
-                && trim(file_get_contents("$target/bootstrap/release.pub")) === $key,
-                'Esta versão precisa de instalação assistida.');
-            Release::check(copy("$source/.env", "$target/.env") && chmod("$target/.env", 0600), 'Falha na cópia do .env.');
-            unlink("$op/package.zip");
-            self::put("$target/.candidate", $id);
-            $token = bin2hex(random_bytes(32));
-            self::put("$root/pending.json", json_encode($event + [
-                'hash' => hash('sha256', $token), 'until' => time() + 300,
-                'source' => trim(file_get_contents("$root/active")), 'database' => $database,
-            ], JSON_THROW_ON_ERROR));
+        $verified = app(Repository::class)->plan($plan['tag'], self::key(), $local);
+        unset($plan['latest']);
+        Release::check($verified === $plan, 'Os pacotes mudaram. Consulte a versão novamente.');
 
-            return $token;
-        } catch (Throwable $e) {
-            self::record($event, 'Preparação interrompida');
-            throw $e;
-        }
+        return BrowserUpdate::start($verified, $database, $local);
     }
 
+    // A entrada fixa da v1.0.1 chama este método na primeira transição.
     public function activate(?array $pending, ?string $database): void
     {
         $root = self::state();
@@ -154,22 +123,7 @@ final class BrowserInstallation
             LocalData::files("$source/storage/app", "$op/app");
             LocalData::files("$op/app", "$target/storage/app");
             Release::audit($target, $release);
-            $env = Dotenv::parse(file_get_contents("$op/.env"));
-            $changed = $env['DB_DATABASE'] !== $active;
-            $env['DB_DATABASE'] = $active;
-            self::put("$op/next.env", file_get_contents("$op/.env"));
-            Release::check(! $changed || EnvFile::update(['DB_DATABASE' => $active], "$op/next.env")
-                && is_file("$op/next.env"), 'Confira a configuração do banco.');
-            Release::check($env === Dotenv::parse(file_get_contents("$op/next.env")), 'A configuração da candidata divergiu.');
-            Release::check(hash_file('sha256', "$source/.env") === hash_file('sha256', "$op/.env"),
-                'O arquivo de configuração mudou. Verifique o site antigo.');
-            self::put("$target/.managed-installed", 'installed');
-            self::put("$target/.managed", 'browser');
-            self::put("$target/.env", file_get_contents("$op/next.env"));
-            if ($pending) {
-                unlink("$target/.candidate");
-            }
-            self::put("$root/active", $pending ? $id : 'initial');
+            self::commitVersion($op, $source, $target, $active, $pending ? $id : 'initial');
         } catch (Throwable $e) {
             self::record($event, 'Interrompida antes da ativação');
             throw $e;
@@ -179,5 +133,26 @@ final class BrowserInstallation
         } catch (Throwable $e) {
             report($e);
         }
+    }
+
+    public static function commitVersion(string $op, string $source, string $target, string $active, string $slot): void
+    {
+        $root = self::state();
+        $env = Dotenv::parse(file_get_contents("$op/.env"));
+        $changed = $env['DB_DATABASE'] !== $active;
+        $env['DB_DATABASE'] = $active;
+        self::put("$op/next.env", file_get_contents("$op/.env"));
+        Release::check(! $changed || EnvFile::update(['DB_DATABASE' => $active], "$op/next.env")
+            && is_file("$op/next.env"), 'Confira a configuração do banco.');
+        Release::check($env === Dotenv::parse(file_get_contents("$op/next.env")), 'A configuração da candidata divergiu.');
+        Release::check(hash_file('sha256', "$source/.env") === hash_file('sha256', "$op/.env"),
+            'O arquivo de configuração mudou. Verifique o site antigo.');
+        self::put("$target/.managed-installed", 'installed');
+        self::put("$target/.managed", 'browser');
+        self::put("$target/.env", file_get_contents("$op/next.env"));
+        if ($slot !== 'initial') {
+            unlink("$target/.candidate");
+        }
+        self::put("$root/active", $slot);
     }
 }

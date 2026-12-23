@@ -45,7 +45,7 @@ final class UpdateManager
             return null;
         }
 
-        return $this->repository->plan($tag, $this->key());
+        return $this->repository->nextPlan($tag, $this->key());
     }
 
     public function history(): array

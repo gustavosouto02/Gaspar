@@ -17,10 +17,22 @@ final class LocalData
 
     public static function files(string $from, string $dest, bool $copy = false): void
     {
+        $offset = 0;
+        self::filesBatch($from, $dest, $copy, $offset, false);
+    }
+
+    public static function filesBatch(string $from, string $dest, bool $copy, int &$offset, bool $limited = true): bool
+    {
+        $end = microtime(true) + 4;
+        $seen = 0;
         Release::check(is_dir($from) && ! is_link($from), 'Armazenamento fora da pasta local.');
         $iterator = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($from, RecursiveDirectoryIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
         foreach ($iterator as $file) {
+            if ($seen++ < $offset) {
+                continue;
+            }
+            $offset++;
             $path = $file->getPathname();
             $to = $dest.substr($path, strlen($from));
             Release::check(! $file->isLink(), 'Link inesperado nos dados locais.');
@@ -31,11 +43,18 @@ final class LocalData
 
                 continue;
             }
+            Release::check($file->isFile() && ! is_link($to), 'Arquivo local incompatível.');
             if ($copy) {
                 Release::check(copy($path, $to), 'Falha na cópia dos dados locais.');
             }
             Release::check(is_file($to) && ! is_link($to) && hash_file('sha256', $path) === hash_file('sha256', $to),
                 'Conteúdo do armazenamento divergente.');
+            if ($limited && microtime(true) >= $end) {
+                return false;
+            }
         }
+        Release::check($offset === $seen, 'Armazenamento alterado durante a cópia.');
+
+        return true;
     }
 }

@@ -48,15 +48,28 @@ final class Release
 
     public static function audit(string $base, array $release): void
     {
+        $offset = 0;
+        self::auditBatch($base, $release, $offset, false);
+    }
+
+    public static function auditBatch(string $base, array $release, int &$offset, bool $limited = true): bool
+    {
+        $end = microtime(true) + 4;
         foreach (['artisan', 'vendor/autoload.php', 'public/index.php', 'bootstrap/access.php', 'bin/verify-update.php'] as $name) {
             self::check(isset($release['files'][$name]), "Distribuição incompleta ($name).");
         }
-        foreach ($release['files'] as $name => $hash) {
+        foreach (array_slice($release['files'], $offset, $limited ? 3000 : null, true) as $name => $hash) {
             self::path($name);
             $path = "$base/$name";
             self::check(realpath($path) === $path && is_file($path) && hash_file('sha256', $path) === $hash,
                 "Arquivo ausente ou alterado ($name).");
+            $offset++;
+            if ($limited && microtime(true) >= $end) {
+                break;
+            }
         }
+
+        return $offset === count($release['files']);
     }
 
     // Apenas caminhos assinados são reconstruídos. Nunca sobrepor a instalação ativa.

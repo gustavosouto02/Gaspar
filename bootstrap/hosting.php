@@ -13,6 +13,9 @@ if (is_dir($state) || (is_file($marker) && file_get_contents($marker) === 'brows
     || (! is_file($marker) && is_file("$home/bootstrap/release.pub"))) {
     require_once "$home/bootstrap/host-entry.php";
     $base = gasparHostedBase($home, $state);
+    if (isset($GLOBALS['gasparSetup']) && ! isset($GLOBALS['gasparActivation'])) {
+        require __DIR__.'/browser-work.php';
+    }
 }
 
 return $base;
