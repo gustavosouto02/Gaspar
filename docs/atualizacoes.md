@@ -1,5 +1,22 @@
 # Atualizações do Gaspar pelo GitHub
 
+## Hospedagem compartilhada com uma instalação existente
+
+Use o [guia do cPanel](../HOSTGATOR.html) do ZIP completo assinado a partir da v1.0.1. A versão v1.0.0 avulsa não ganha o assistente apenas com o .env. O primeiro pacote precisa vir de fonte confiável. A chave pública incluída nele é usada nas próximas atualizações. O painel consulta o GitHub somente a pedido do administrador.
+
+- A raiz de entrada deve ser exclusiva do Gaspar e usar HTTPS, com reescrita do Apache. Aponte para a pasta `public` ou use os dois arquivos de `entrada-cpanel` em uma raiz vazia dentro de `public_html`. Neste segundo caso use exatamente `~/gaspar-novo/gaspar` como pasta privada. O assistente não cobre URLs com subpasta.
+- Ambiente de teste com PHP 8.4, MySQL 8.4, InnoDB e arquivos locais. Use as extensões do Laravel, pdo_mysql, sodium, zip, fileinfo, permissões de escrita, flock, rename e HTTPS de saída para o GitHub. O modo web dispensa links simbólicos, executáveis MySQL, criação de banco por SQL e processos externos. Confirme limites de tempo e espaço no provedor, inclusive quantidade de arquivos.
+- Mantenha `APP_ENV=production`, `APP_DEBUG=false`, `QUEUE_CONNECTION=sync`, `FILESYSTEM_DISK=local`, o disco público do Filament, o APP_KEY e a configuração MySQL originais, sem DB_URL ou cache de configuração. Copie todo o conteúdo de storage/app, incluindo installed.txt, enquanto os acessos e tarefas estiverem suspensos. A comparação valida os arquivos recebidos. O sistema não consegue detectar anexos que ficaram apenas na instalação antiga.
+- O assistente exige a senha definitiva de um administrador ativo. O banco precisa ser exclusivo do Gaspar, sem objetos externos. Sem migrações pendentes o sistema mantém o mesmo banco. Havendo migrações, adicione o usuário a outro banco vazio no mesmo servidor com todos os privilégios nesse banco. As migrações rodam sobre a cópia. Se a comparação falhar, conserve o banco auxiliar para diagnóstico e use outro vazio na próxima tentativa.
+- A entrada inicial e a pasta privada `.gaspar` devem permanecer juntas. O arquivo `.gaspar/active` identifica a versão ativa, `initial` na raiz ou o identificador sob `.gaspar/versions`. Cada versão tem seu próprio .env e storage/app. Ao fazer backup, inclua a pasta inteira e o banco indicado pelo .env ativo. As operações guardam SQL, configurações e anexos em `.gaspar/operations`. Confira o espaço antes de cada atualização. Nunca exponha essa pasta. Não há limpeza automática.
+- Para recuperar uma falha, suspenda acessos e confira o histórico e a versão ativa antes de tomar qualquer ação. Se necessário, restaure um conjunto consistente de banco, arquivos e configuração com apoio técnico. Preserve os registros recebidos após a troca. Não execute o instalador de banco vazio.
+
+O teste de integração da seção 3 também simula esse modo, com HTTP local, sem shell no PHP, incluindo restauração de backup, rejeição de banco ocupado e de migração destrutiva.
+
+## Instalações gerenciadas com terminal
+
+As instruções de implantação com link `current` e utilitários de linha de comando abaixo são para servidores administrados com acesso ao terminal. As regras de publicação no GitHub valem para os dois modos.
+
 **Objetivo** — O mantenedor publica uma versão assinada. O administrador de cada cliente escolhe quando aplicar. O Gaspar testa a atualização em outra pasta e em outro banco MySQL local. Só depois da validação o link `current` passa a apontar para a candidata. O cliente continua com o banco anterior e uma cópia dos anexos.
 
 ## 1. Quem faz o quê

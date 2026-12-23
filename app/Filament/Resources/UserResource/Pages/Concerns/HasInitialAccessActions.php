@@ -47,7 +47,9 @@ trait HasInitialAccessActions
             ->extraAttributes(['class' => 'hidden'])
             ->action(function () {
                 // O limite de 30 s do PHP web não é capturável: dá folga para o SMTP falhar com erro tratável
-                set_time_limit(60);
+                if (PHP_SAPI !== 'cli' && function_exists('set_time_limit')) {
+                    set_time_limit(60);
+                }
 
                 try {
                     $this->getRecord()->notify(new UserAccessNotification($this->temporaryPassword));
