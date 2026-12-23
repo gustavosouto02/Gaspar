@@ -13,6 +13,15 @@ Use o [guia do cPanel](../HOSTGATOR.html) do ZIP completo assinado a partir da v
 
 O teste de integração da seção 3 também simula esse modo, com HTTP local, sem shell no PHP, incluindo restauração de backup, rejeição de banco ocupado e de migração destrutiva.
 
+### Fluxo manual a partir da v1.0.2
+
+- A entrada da v1.0.1 continua usando o fluxo antigo para a primeira troca. A partir da nova versão o arquivo `bootstrap/access.php` da versão ativa recebe os pedidos do navegador. Não há agendador, processo em segundo plano ou variável nova no .env. Verificar atualizações e executar diagnóstico são ações manuais.
+- O painel verifica os manifestos assinados. Se o pacote mais recente não incluir a versão instalada, segue as origens assinadas de até 20 manifestos até encontrar uma etapa compatível. A cada troca o administrador confirma a senha e verifica novamente. Uma assinatura inválida ou um inventário divergente interrompe o processo.
+- O navegador guarda uma autorização temporária na aba. A pasta privada registra a etapa e o último lote concluído em `.gaspar/work.json`. Fechar a aba interrompe os pedidos. Durante a cópia e as validações o Gaspar bloqueia novas requisições da aplicação, inclusive Artisan pela entrada principal. A manutenção expira após três minutos de inatividade. Mantenha integrações externas pausadas. Com o prazo vencido consulte a versão ativa antes de recomeçar.
+- O backup processa até mil registros por consulta nas tabelas com chave primária. Tabelas sem chave são lidas integralmente. Downloads, migrações, comparações individuais e arquivos grandes ainda podem exceder os limites do provedor. Uma escrita SQL interrompida não é repetida sobre um banco parcial. Mantenha essa cópia para diagnóstico. Nenhum banco é apagado.
+- A opção de compactar exige confirmação. Só considera versões ativadas já substituídas com indicação confiável da anterior. Conserva a entrada inicial, a ativa e a anterior. Guarda blocos das dependências assinadas em `.gaspar/operations/<id>/vendor-*.zip`, verifica cada conteúdo e só então libera os arquivos idênticos em `vendor`. Uma versão com `.archived` precisa de restauração das dependências antes de qualquer uso técnico. Configurações, dados, anexos, backups e arquivos personalizados ficam fora da compactação.
+- O teste local cobre o fluxo com PHP 8.4 e MySQL 8.4. Para testar MySQL 8.0, use os executáveis dessa versão no ensaio da seção 3 em ambiente separado. Os clientes de terminal usam um caminho privado inexistente para isolar configurações de login sem depender da opção --no-login-paths.
+
 ## Instalações gerenciadas com terminal
 
 As instruções de implantação com link `current` e utilitários de linha de comando abaixo são para servidores administrados com acesso ao terminal. As regras de publicação no GitHub valem para os dois modos.
@@ -70,7 +79,7 @@ python3 -B .github/scripts/test_release.py
 GASPAR_MYSQL_BIN=/caminho/para/mysql/bin tests/Integration/updates-mysql.sh
 ```
 
-O último teste usa o commit HEAD, cria repositório, tags e chaves descartáveis e inicia um MySQL isolado sem TCP. Requer também `mysqld`, `mysqladmin` e `unzip`. Execute como usuário comum. Esse ensaio é local e não usa o banco configurado no projeto.
+O último teste requer também curl e a possibilidade de abrir uma porta HTTP local. Ele usa o commit HEAD, cria repositório, tags e chaves descartáveis e inicia um MySQL isolado sem TCP. Requer também `mysqld`, `mysqladmin` e `unzip`. Execute como usuário comum. Esse ensaio é local e não usa o banco configurado no projeto.
 
 ## 4. Publicação automática
 

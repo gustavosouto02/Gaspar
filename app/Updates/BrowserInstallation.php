@@ -151,6 +151,7 @@ final class BrowserInstallation
         self::put("$target/.managed", 'browser');
         self::put("$target/.env", file_get_contents("$op/next.env"));
         if ($slot !== 'initial') {
+            self::put("$op/previous", trim(file_get_contents("$root/active")));
             unlink("$target/.candidate");
         }
         self::put("$root/active", $slot);

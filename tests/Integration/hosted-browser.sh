@@ -51,10 +51,13 @@ confirm() {
 run_php() {
     (cd "$host" && "${php[@]}" "$repo/tests/Integration/hosted-browser.php" "$@")
 }
+step() {
+    curl -sS -o page -w '%{http_code}' --data-urlencode ticket@ticket "$url/gaspar-etapa"
+}
 activate() {
     local result i paused=0
     for i in {1..150}; do
-        result=$(curl -sS -o page -w '%{http_code}' --data-urlencode ticket@ticket "$url/gaspar-etapa")
+        result=$(step)
         if [[ "$result" != 200 ]] || grep -q '"done":true' page; then
             if [[ "$result" != "$1" ]]; then
                 head -c 350 page
@@ -82,6 +85,17 @@ grep -q '"done":true' page
 test "$(cat "$host/.gaspar/active")" = initial
 "${db[@]}" restaurado < "$(find "$host/.gaspar/operations" -name backup.sql)"
 run_php restore
+# Abandono durante a manutenção libera o site e impede usar a autorização antiga.
+run_php v1.1.0 teste_ok
+for i in {1..60}; do
+    test "$(step)" = 200
+    if grep -q 'Salvando os anexos' page; then break; fi
+done
+grep -q 'Salvando os anexos' page
+php -r '$path=$argv[1]; $job=json_decode(file_get_contents($path),true); $job["until"]=time()-1; file_put_contents($path,json_encode($job));' "$host/.gaspar/work.json"
+test "$(step)" = 403
+test "$(cat "$host/.gaspar/active")" = initial
+curl -fsS -o page "$url/admin/login"
 run_php v2.0.0 teste_falha
 activate 422
 grep -q 'users: phone' page
@@ -95,6 +109,7 @@ curl -fsS -o page "$url/admin/login"
 test "$(curl -fsS "$url/storage/prova.txt")" = preservado
 test "$(curl -sS --path-as-is -o page -w '%{http_code}' "$url/storage/../.env")" = 404
 active="$host/.gaspar/versions/$(cat "$host/.gaspar/active")"
+test "$(cat "$host/.gaspar/operations/$(cat "$host/.gaspar/active")/previous")" = initial
 grep -q '^DB_DATABASE=teste_ok$' "$active/.env"
 grep -q '^DB_DATABASE=gaspar_lab$' "$host/.env"
 cmp <(grep '^APP_KEY=' "$host/.env") <(grep '^APP_KEY=' "$active/.env")

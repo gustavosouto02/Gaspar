@@ -12,6 +12,7 @@ use ZipArchive;
 final class BrowserUpdate
 {
     private const STEPS = [
+        'source' => 'Verificando a instalação atual',
         'download' => 'Baixando o pacote assinado',
         'assemble' => 'Montando a nova versão',
         'audit' => 'Conferindo os arquivos assinados',
@@ -25,22 +26,26 @@ final class BrowserUpdate
         'compare' => 'Comparando os registros',
         'original' => 'Verificando os anexos originais',
         'copy' => 'Verificando os anexos da nova versão',
+        'recheck' => 'Conferindo a versão antes da troca',
         'finish' => 'Ativando a versão',
         'done' => 'Versão ativada',
     ];
 
-    public static function start(?array $plan, ?string $database, ?string $local = null): string
+    public static function start(?array $plan, ?string $database, ?string $local = null, bool $compact = false): string
     {
         $root = Install::state();
         $lock = fopen("$root/update.lock", 'c');
         Release::check(flock($lock, LOCK_EX | LOCK_NB), 'Há outra atualização em andamento.');
-        $initial = $plan === null;
+        $initial = $plan === null && ! $compact;
         $slot = $initial ? null : trim(file_get_contents("$root/active"));
         Release::check($initial ? ! is_file("$root/active") : Install::active() === base_path(), 'A versão ativa mudou.');
         if (is_file("$root/work.json")) {
             $previous = json_decode(file_get_contents("$root/work.json"), true, 32, JSON_THROW_ON_ERROR);
             Release::check($previous['source'] !== $slot || $previous['until'] <= time(),
-                'Há uma operação em andamento. Volte à aba de progresso ou aguarde a expiração.');
+                'Há uma operação em andamento. Volte à aba de progresso ou aguarde até três minutos.');
+            if ($previous['source'] === $slot) {
+                Install::record($previous['event'], 'Expirada sem ativação');
+            }
         }
         $version = Release::read(base_path(), Install::key())['tag'];
         $id = bin2hex(random_bytes(8));
@@ -51,15 +56,20 @@ final class BrowserUpdate
         $event = ['id' => $id, 'from' => $initial ? 'Instalação anterior' : $version, 'to' => $plan['tag'] ?? $version];
         $job = [
             'event' => $event, 'source' => $slot, 'database' => $database, 'plan' => $plan,
-            'ticket' => hash('sha256', $ticket), 'phase' => $initial ? 'audit' : 'download',
+            'ticket' => hash('sha256', $ticket), 'phase' => $initial ? 'audit' : 'source',
             'offset' => 0, 'maintenance' => false, 'env' => hash_file('sha256', base_path('.env')),
         ];
+        if ($compact) {
+            $job['archive'] = CodeArchive::eligible();
+            Release::check($job['archive'] !== null, 'Não há uma versão antiga disponível para compactar.');
+            $job['phase'] = 'compact';
+        }
         // A integração usa o mesmo fluxo com um pacote de ensaio já disponível no disco.
         if ($local !== null) {
             app(Repository::class)->download($plan, "$root/operations/$id/package.zip", $local);
-            $job['phase'] = 'assemble';
+            $job['downloaded'] = true;
         }
-        Install::record($event, 'Preparando');
+        Install::record($event, $compact ? 'Preparando compactação' : 'Preparando');
         self::save($job);
 
         return $ticket;
@@ -84,6 +94,16 @@ final class BrowserUpdate
             Release::check(hash_file('sha256', "$source/.env") === $job['env'], 'O .env mudou. Confira a configuração e reinicie.');
             $offset = &$job['offset'];
             $next = null;
+            if ($phase === 'compact') {
+                $done = CodeArchive::batch($job['archive'], $offset);
+                if ($done) {
+                    self::close($job, 'Dependências antigas compactadas');
+                } else {
+                    self::save($job);
+                }
+
+                return ['done' => $done, 'compact' => true, 'label' => $done ? 'Compactação concluída' : "Compactando dependências · $offset arquivos"];
+            }
             if (in_array($phase, ['download', 'begin', 'dump', 'validate', 'migrate', 'compare'], true)) {
                 $base = $phase === 'download' ? $source : $target;
                 Release::check(hash_file('sha256', "$base/.env") === $job['env'], 'A configuração da cópia mudou.');
@@ -98,6 +118,13 @@ final class BrowserUpdate
                 self::save($job + ['writing' => true]);
             }
             switch ($phase) {
+                case 'source':
+                    $release = Release::read($source, Install::key());
+                    Release::check($release['tag'] === $job['event']['from'], 'A versão de origem mudou.');
+                    if (Release::auditBatch($source, $release, $offset)) {
+                        $next = isset($job['downloaded']) ? 'assemble' : 'download';
+                    }
+                    break;
                 case 'download':
                     app(Repository::class)->download($job['plan'], "$op/package.zip");
                     $next = 'assemble';
@@ -107,6 +134,7 @@ final class BrowserUpdate
                         $next = 'audit';
                     }
                     break;
+                case 'recheck':
                 case 'audit':
                     $release = Release::read($target, Install::key());
                     Release::check($release['tag'] === $job['event']['to']
@@ -114,7 +142,7 @@ final class BrowserUpdate
                         && trim(file_get_contents("$target/bootstrap/release.pub")) === Install::key(),
                         'Esta versão requer instalação assistida.');
                     if (Release::auditBatch($target, $release, $offset)) {
-                        $next = 'pause';
+                        $next = $phase === 'audit' ? 'pause' : 'finish';
                     }
                     break;
                 case 'pause':
@@ -157,12 +185,12 @@ final class BrowserUpdate
                     break;
                 case 'original':
                     if (LocalData::filesBatch("$source/storage/app", "$op/app", false, $offset)) {
-                        $next = $initial ? 'finish' : 'copy';
+                        $next = $initial ? 'recheck' : 'copy';
                     }
                     break;
                 case 'copy':
                     if (LocalData::filesBatch("$op/app", "$target/storage/app", false, $offset)) {
-                        $next = 'finish';
+                        $next = 'recheck';
                     }
                     break;
                 case 'finish':

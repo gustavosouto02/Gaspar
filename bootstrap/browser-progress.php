@@ -55,9 +55,12 @@ async function advance() {
         const data = await response.json()
         if (data.error) return finish('Atualização interrompida', data.error)
         if (!response.ok || !data.label) throw new Error()
-        bar.value = data.percent
+        if (data.compact && !data.done) {
+            bar.removeAttribute('value')
+            note.textContent = 'Compactando somente o código de uma versão antiga. O Gaspar continua disponível.'
+        } else bar.value = data.percent ?? 100
         step.textContent = data.label
-        if (data.done) return finish(data.label, 'Confira seus dados e anexos. Para verificar outras versões, abra Administração → Atualizações.')
+        if (data.done) return finish(data.label, data.compact ? 'Os dados, anexos e backups foram preservados.' : 'Confira seus dados e anexos. Para verificar outras versões, abra Administração → Atualizações.')
         setTimeout(advance, 100)
     } catch {
         step.textContent = 'A conexão foi interrompida'

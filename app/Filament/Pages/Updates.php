@@ -4,6 +4,8 @@ namespace App\Filament\Pages;
 
 use App\Updates\BrowserInstallation;
 use App\Updates\BrowserDiagnostics;
+use App\Updates\BrowserUpdate;
+use App\Updates\CodeArchive;
 use App\Updates\UpdateManager;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
@@ -58,6 +60,21 @@ class Updates extends Page
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('compact')
+                ->label('Compactar código antigo')
+                ->color('gray')
+                ->visible(fn () => BrowserInstallation::home() && CodeArchive::eligible() !== null)
+                ->requiresConfirmation()
+                ->modalDescription('Guarda as dependências assinadas de uma versão antiga em arquivos ZIP privados. A versão ativa, a anterior, os bancos, os anexos e os backups ficam intactos.')
+                ->form([TextInput::make('password')->label('Confirme sua senha')->password()->required()->currentPassword()])
+                ->action(function () {
+                    abort_unless(static::canAccess() && BrowserInstallation::home(), 403);
+                    try {
+                        $this->ticket = BrowserUpdate::start(null, null, compact: true);
+                    } catch (Throwable $e) {
+                        $this->failure($e);
+                    }
+                }),
             Action::make('diagnose')
                 ->label('Diagnóstico')
                 ->color('gray')

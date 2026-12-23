@@ -54,7 +54,7 @@ use App\Updates\BrowserUpdate;
     }
     ignore_user_abort(true);
     try {
-        foreach (['Release', 'BrowserInstallation', 'BrowserUpdate', 'LocalData', 'HostedDatabase', 'DatabaseCopy'] as $class) {
+        foreach (['Release', 'BrowserInstallation', 'BrowserUpdate', 'LocalData', 'HostedDatabase', 'DatabaseCopy', 'CodeArchive'] as $class) {
             require_once "$base/app/Updates/$class.php";
         }
         echo json_encode(BrowserUpdate::advance($job, $base), JSON_THROW_ON_ERROR);
