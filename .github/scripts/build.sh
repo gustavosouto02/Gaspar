@@ -13,7 +13,10 @@ cleanup_build() {
 trap cleanup_build EXIT
 
 updater=(bin/release.php bin/prepare.php bin/verify-update.php bootstrap/access.php
-         app/Updates/{Release,Repository,UpdateManager,DatabaseCopy,LocalData}.php
+         bootstrap/{hosting,host-entry,host-setup,host-view,browser-progress,browser-work}.php
+         entrada-cpanel/{index.php,.htaccess}
+         app/Updates/{Release,Repository,UpdateManager,DatabaseCopy,LocalData,HostedDatabase}.php
+         app/Updates/{BrowserDiagnostics,BrowserInstallation,BrowserUpdate,CodeArchive}.php
          app/Console/Commands/UpdateGaspar.php app/Filament/Pages/Updates.php config/updates.php)
 while read -r sha; do
     echo "::group::Testes e pacote $sha"

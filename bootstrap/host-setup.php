@@ -1,6 +1,7 @@
 <?php
 
 use App\Updates\BrowserInstallation;
+use App\Updates\BrowserUpdate;
 use App\Updates\HostedDatabase;
 use App\Updates\Release;
 use Illuminate\Contracts\Console\Kernel;
@@ -66,8 +67,9 @@ try {
             Release::check(BrowserInstallation::admin(trim((string) $request->string('email')), (string) $request->string('password')),
                 'Confira o e-mail e a senha de um administrador ativo do Gaspar.');
             RateLimiter::clear($throttle);
-            app(BrowserInstallation::class)->activate(null, trim((string) $request->string('database')));
-            $success = true;
+            $ticket = BrowserUpdate::start(null, trim((string) $request->string('database')));
+            require __DIR__.'/browser-progress.php';
+            exit;
         }
     }
 } catch (Throwable $e) {

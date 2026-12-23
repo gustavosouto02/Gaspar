@@ -33,7 +33,7 @@ final class Repository
             return file_get_contents("$local/$name");
         }
         $url = 'https://github.com/'.config('updates.repository')."/releases/download/$tag/$name";
-        $request = Http::connectTimeout(10)->timeout($destination ? 600 : 30);
+        $request = Http::connectTimeout(8)->timeout($destination && ! BrowserInstallation::home() ? 600 : 30);
         if ($destination) {
             $request->sink($destination);
         }
@@ -42,11 +42,45 @@ final class Repository
         return $destination ? '' : $response->body();
     }
 
+    // Caminha apenas por referências assinadas. Nunca aceita um inventário local divergente.
+    public function nextPlan(string $latest, string $key): array
+    {
+        $current = Release::read(base_path(), $key)['tag'];
+        $tag = $latest;
+        for ($step = 0; $step < 20; $step++) {
+            $manifest = $this->manifest($tag, $key);
+            if (isset($manifest['sources'][$current])) {
+                return $this->verifiedPlan($tag, $key, null, false, $manifest) + ['latest' => $latest];
+            }
+            $options = array_keys($manifest['sources'] ?? []);
+            usort($options, fn ($a, $b) => version_compare(substr($a, 1), substr($b, 1)));
+            $next = $options[0] ?? '';
+            Release::check(preg_match(Release::TAG, $next)
+                && version_compare(substr($next, 1), substr($tag, 1), '<')
+                && version_compare(substr($next, 1), substr($current, 1), '>'),
+                'Não há caminho assinado para a instalação atual. Mantenha esta versão e procure o suporte.');
+            $tag = $next;
+        }
+        throw new \RuntimeException('Histórico muito longo. Peça ao suporte uma versão de transição.');
+    }
+
+    public function manifest(string $tag, string $key, ?string $local = null): array
+    {
+        $manifest = Release::verify($this->asset($tag, 'manifest.json', $local), $this->asset($tag, 'manifest.sig', $local), $key);
+        Release::check($manifest['tag'] === $tag, 'Manifesto de outra versão.');
+
+        return $manifest;
+    }
+
     public function plan(string $tag, string $key, ?string $local = null, bool $full = false): array
+    {
+        return $this->verifiedPlan($tag, $key, $local, $full, $this->manifest($tag, $key, $local));
+    }
+
+    private function verifiedPlan(string $tag, string $key, ?string $local, bool $full, array $manifest): array
     {
         $base = base_path();
         $current = Release::read($base, $key);
-        $manifest = Release::verify($this->asset($tag, 'manifest.json', $local), $this->asset($tag, 'manifest.sig', $local), $key);
         Release::check($manifest['tag'] === $tag && version_compare(substr($tag, 1), substr($current['tag'], 1), '>'),
             'A versão precisa ser superior à instalada.');
         $from = $manifest['sources'][$current['tag']] ?? null;

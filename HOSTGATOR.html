@@ -26,9 +26,9 @@ code {font:10pt "DejaVu Sans Mono",monospace;color:#005e55}
 </head>
 <body>
 <section>
-<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 1 de 2</span>GASPAR</div>
+<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 1 de 3</span>GASPAR</div>
 <h1>Prepare a troca no cPanel</h1>
-<p>Para quem já usa o Gaspar com dados e anexos. Separe o ZIP completo recebido e combine um horário com o administrador. Você só vai usar o navegador. Confirme com o suporte se o domínio usa PHP 8.3 ou 8.4, com zip, sodium e pdo_mysql ativos. O teste foi feito com PHP 8.4 e MySQL 8.4.</p>
+<p><b>Já usa a versão com o menu Atualizações ativado?</b> Vá direto à página 3. Para transferir uma instalação antiga com dados e anexos, siga os passos abaixo. Separe o ZIP completo recebido e combine um horário com o administrador. Confirme com o suporte se o domínio usa PHP 8.3 ou 8.4, com zip, sodium e pdo_mysql ativos. O teste foi feito com PHP 8.4 e MySQL 8.4.</p>
 <div class="box stop"><b>Preserve o site antigo.</b> Nunca extraia o ZIP sobre ele. Mantenha o banco original e a pasta antiga. Não use as opções de desinstalar ou instalar do zero.</div>
 <h2><i>01</i> Localize o site atual e faça o backup</h2>
 <p>No cPanel, abra <b>Domínios</b> e anote a pasta do endereço do Gaspar. Abra o <b>Gerenciador de arquivos</b>. Em <b>Configurações</b>, marque <b>Mostrar arquivos ocultos</b>. Na pasta do sistema antigo, procure <code>artisan</code>, <code>.env</code> e <code>storage</code>.</p>
@@ -43,7 +43,7 @@ code {font:10pt "DejaVu Sans Mono",monospace;color:#005e55}
 <p class="small">Se os anexos estiverem em outro lugar ou o site antigo usar uma pasta chamada “current”, peça ajuda para localizar a versão ativa antes da troca.</p>
 </section>
 <section class="second">
-<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 2 de 2</span>GASPAR</div>
+<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 2 de 3</span>GASPAR</div>
 <h1>Ative e confira o Gaspar</h1>
 <h2><i>04</i> Aponte o endereço para a versão nova</h2>
 <p>Em <b>Domínios</b>, escolha o endereço exclusivo do Gaspar e clique em <b>Gerenciar</b>. Se permitir alterar a pasta do site, indique <code>gaspar-novo/gaspar/public</code>. Confira o final <code>/public</code>. Use o mesmo endereço com HTTPS, sem subpasta.</p>
@@ -51,11 +51,26 @@ code {font:10pt "DejaVu Sans Mono",monospace;color:#005e55}
 <h2><i>05</i> Abra o endereço do Gaspar</h2>
 <p>Na tela <b>Preparar o Gaspar existente</b>, o administrador deve preencher o e-mail e a senha que já usa no Gaspar. Se aparecer a tela de instalação do zero, pare e confira a pasta do site. Não informe a senha da hospedagem.</p>
 <p><b>Só se aparecer o campo de banco vazio</b>, abra <b>Bancos de dados MySQL</b> no cPanel. Crie um banco novo, adicione a ele o mesmo usuário do banco atual e marque todos os privilégios nesse banco novo. Copie o nome completo, com o prefixo, para o Gaspar. Nunca esvazie o banco anterior.</p>
-<p>Confirme o backup, clique em <b>Conferir e ativar</b> e aguarde <b>Versão ativada</b>. Clique em <b>Acessar o Gaspar</b>. Confira uma demanda recente, abra um anexo antigo e verifique as permissões antes de liberar o acesso à equipe. Mantenha a instalação antiga fora do ar.</p>
+<p>Confirme o backup e clique em <b>Conferir e ativar</b>. Mantenha a aba aberta até aparecer <b>Versão ativada</b>. Clique em <b>Abrir o Gaspar</b>. Confira uma demanda recente, abra um anexo antigo e verifique as permissões antes de liberar o acesso à equipe. Mantenha a instalação antiga fora do ar.</p>
 <div class="box stop"><b>Se algo falhar</b>, anote a mensagem, mantenha os acessos pausados e chame o suporte. Informe a pasta antiga que anotou. Se já houve novos registros, voltar à versão anterior pode ocultar essas alterações. Não apague pastas ou bancos.</div>
-<h2><i>06</i> Nas próximas versões</h2>
-<p>O administrador abre <b>Administração → Atualizações → Verificar atualizações</b>. Quando decidir instalar, pausa os acessos, faz o backup, escolhe <b>Atualizar agora</b> e confirma a senha. Se for solicitado outro banco vazio, repita o passo 05. Aguarde a confirmação e confira os anexos.</p>
-<p class="small">A consulta é manual e sem avisos automáticos. Guarde os backups em local privado. Confira o espaço da conta antes de atualizar, pois as versões e cópias anteriores ficam salvas.</p>
+<h2>Se a internet cair</h2>
+<p>Volte à mesma aba e clique em <b>Retomar</b> em até três minutos. Se a operação expirar, confira a versão em uso antes de tentar de novo. O Gaspar preserva o banco anterior e interrompe a tentativa se uma gravação ficar incompleta.</p>
+</section>
+<section class="second">
+<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 3 de 3</span>GASPAR</div>
+<h1>Atualize pelo painel</h1>
+<p>Estas instruções valem para quem já ativou o atualizador pelo navegador. A publicação no GitHub deixa a versão disponível. O administrador escolhe quando instalar.</p>
+<div class="box"><b>Se você já está na v1.0.1</b>, abra <b>Administração → Atualizações</b>, clique em <b>Verificar atualizações</b> e siga a confirmação habitual com o backup pronto e os acessos pausados. O diagnóstico e a nova tela de progresso aparecem depois dessa primeira troca. Não extraia o ZIP por cima do sistema.</div>
+<h2><i>01</i> Confira a instalação</h2>
+<p>Entre como administrador e abra <b>Administração → Atualizações → Diagnóstico</b>. Resolva os itens marcados para revisão antes de atualizar. Confira também o espaço e o limite de arquivos da conta no cPanel. O espaço mostrado pelo PHP pode ser o do servidor inteiro.</p>
+<h2><i>02</i> Escolha quando instalar</h2>
+<p>Clique em <b>Verificar atualizações</b>. Leia as notas da versão. Se houver aviso de mudança incompatível, peça ao suporte um teste com cópia dos dados antes de prosseguir.</p>
+<p>Pause os acessos e tarefas externas. Confirme o backup do banco e dos arquivos. Clique em <b>Atualizar agora</b> e confirme sua senha. Apenas se aparecer o campo de banco vazio, siga as instruções da página 2.</p>
+<h2><i>03</i> Acompanhe e confira</h2>
+<p>Mantenha a aba aberta. Se a conexão cair, use <b>Retomar</b> na mesma aba em até três minutos. Quando terminar, abra o Gaspar e confira uma demanda e um anexo. Para versões intermediárias, repita a verificação após cada troca.</p>
+<div class="box stop"><b>Se a operação expirar ou parar</b>, consulte o histórico e confira a versão ativa. Se o banco auxiliar ficou parcialmente preenchido, preserve-o. Use outro vazio se for necessário repetir uma migração. Nunca limpe o banco que já tem dados.</div>
+<h2>Como reduzir a quantidade de arquivos</h2>
+<p>Quando aparecer <b>Compactar código antigo</b>, você pode confirmar a senha para guardar as dependências de uma versão antiga em ZIPs privados. O sistema preserva as duas versões mais recentes, os anexos, as configurações e os backups. Faça uma cópia da pasta privada inteira ao salvar seu backup.</p>
 </section>
 </body>
 </html>

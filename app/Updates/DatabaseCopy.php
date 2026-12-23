@@ -19,7 +19,7 @@ final class DatabaseCopy
             FROM information_schema.schemata WHERE schema_name = DATABASE()');
         $bytes = DB::scalar('SELECT SUM(data_length + index_length) FROM information_schema.tables WHERE table_schema = DATABASE()');
         Release::check(disk_free_space(dirname($backup)) > 3 * $bytes + 100_000_000, 'Espaço insuficiente para o backup.');
-        $args = ['--no-defaults', '--no-login-paths', '--default-character-set=utf8mb4', '--user='.$config['username']];
+        $args = ['--no-defaults', '--default-character-set=utf8mb4', '--user='.$config['username']];
         if ($config['unix_socket']) {
             $args[] = '--socket='.$config['unix_socket'];
         } else {
@@ -28,7 +28,10 @@ final class DatabaseCopy
         }
         $bin = config('updates.mysql_bin');
         $prefix = $bin ? rtrim($bin, '/').'/' : '';
-        $env = ['MYSQL_PWD' => (string) $config['password']];
+        // O cliente MySQL 8.0 ainda lê .mylogin.cnf com --no-defaults e não aceita --no-login-paths.
+        // O arquivo de login é isolado para os dois clientes, inclusive no MySQL 8.4.
+        $login = dirname($backup).'/.login-'.bin2hex(random_bytes(12));
+        $env = ['MYSQL_PWD' => (string) $config['password'], 'MYSQL_TEST_LOGIN_FILE' => $login];
         $dump = new Process([$prefix.'mysqldump', ...$args, '--single-transaction', '--no-tablespaces',
             '--set-gtid-purged=OFF', '--skip-add-drop-table', '--skip-triggers', '--hex-blob',
             '--result-file='.$backup, $source], null, $env, null, 1800);
@@ -54,6 +57,14 @@ final class DatabaseCopy
     // Preservação estrita. Aceita novas colunas e tabelas, nunca descarta ou reescreve valores existentes.
     public function validate(string $database): void
     {
+        $offset = 0;
+        while (! $this->validateBatch($database, $offset)) {
+            // No terminal, percorre todos os lotes na mesma execução.
+        }
+    }
+
+    public function validateBatch(string $database, int &$offset): bool
+    {
         Release::check((bool) preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $database)
             && strcasecmp($database, DB::scalar('SELECT DATABASE()')) !== 0, 'Nome de cópia inválido.');
         $columns = DB::select('SELECT table_name AS tbl, column_name AS col FROM information_schema.columns
@@ -68,7 +79,8 @@ final class DatabaseCopy
         foreach (DB::select('SELECT table_name AS tbl, column_name AS col FROM information_schema.columns WHERE table_schema = ?', [$database]) as $row) {
             $available[$row->tbl][] = $row->col;
         }
-        foreach ($tables as $table => $fields) {
+        $end = microtime(true) + 4;
+        foreach (array_slice($tables, $offset, 12, true) as $table => $fields) {
             $missing = array_diff($fields, $available[$table] ?? []);
             Release::check(! $missing, "Colunas ausentes em $table: ".implode(', ', $missing));
             $target = "`$database`.`$table`";
@@ -86,6 +98,12 @@ final class DatabaseCopy
             $where = implode(' AND ', $conditions);
             Release::check(! DB::selectOne("SELECT 1 FROM `$table` a WHERE NOT EXISTS
                 (SELECT 1 FROM $target b WHERE $where) LIMIT 1"), "Valores divergentes em $table.");
+            $offset++;
+            if (microtime(true) >= $end) {
+                break;
+            }
         }
+
+        return $offset === count($tables);
     }
 }

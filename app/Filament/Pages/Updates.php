@@ -3,6 +3,9 @@
 namespace App\Filament\Pages;
 
 use App\Updates\BrowserInstallation;
+use App\Updates\BrowserDiagnostics;
+use App\Updates\BrowserUpdate;
+use App\Updates\CodeArchive;
 use App\Updates\UpdateManager;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
@@ -37,6 +40,9 @@ class Updates extends Page
     #[Locked]
     public ?string $result = null;
 
+    #[Locked]
+    public array $diagnostics = [];
+
     public static function canAccess(): bool
     {
         return (bool) auth()->user()?->isAdmin();
@@ -54,6 +60,29 @@ class Updates extends Page
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('compact')
+                ->label('Compactar código antigo')
+                ->color('gray')
+                ->visible(fn () => BrowserInstallation::home() && CodeArchive::eligible() !== null)
+                ->requiresConfirmation()
+                ->modalDescription('Guarda as dependências assinadas de uma versão antiga em arquivos ZIP privados. A versão ativa, a anterior, os bancos, os anexos e os backups ficam intactos.')
+                ->form([TextInput::make('password')->label('Confirme sua senha')->password()->required()->currentPassword()])
+                ->action(function () {
+                    abort_unless(static::canAccess() && BrowserInstallation::home(), 403);
+                    try {
+                        $this->ticket = BrowserUpdate::start(null, null, compact: true);
+                    } catch (Throwable $e) {
+                        $this->failure($e);
+                    }
+                }),
+            Action::make('diagnose')
+                ->label('Diagnóstico')
+                ->color('gray')
+                ->visible(fn () => (bool) BrowserInstallation::home())
+                ->action(function (BrowserDiagnostics $diagnostics) {
+                    abort_unless(static::canAccess() && BrowserInstallation::home(), 403);
+                    $this->diagnostics = $diagnostics->inspect();
+                }),
             Action::make('check')
                 ->label('Verificar atualizações')
                 ->visible(fn () => $this->version !== null)
@@ -87,14 +116,14 @@ class Updates extends Page
                 ->action(function (UpdateManager $manager, array $data) {
                     abort_unless(static::canAccess() && $this->plan, 403);
                     try {
-                        ignore_user_abort(true);
-                        if (function_exists('set_time_limit')) {
-                            @set_time_limit(0);
-                        }
                         if (BrowserInstallation::home()) {
                             $this->ticket = app(BrowserInstallation::class)->stage($this->plan, $data['database'] ?? null);
 
                             return;
+                        }
+                        ignore_user_abort(true);
+                        if (function_exists('set_time_limit')) {
+                            @set_time_limit(0);
                         }
                         $manager->apply($this->plan['tag'], $this->plan['breaking']);
                         $this->redirect(static::getUrl());
