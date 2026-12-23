@@ -5,10 +5,15 @@ use Illuminate\Http\Request;
 
 define('LARAVEL_START', microtime(true));
 
-require __DIR__.'/../bootstrap/access.php';
+$base = require __DIR__.'/../bootstrap/hosting.php';
+if (isset($GLOBALS['gasparSetup'])) {
+    require __DIR__.'/../bootstrap/host-setup.php';
+    exit;
+}
+require $base.'/bootstrap/access.php';
 
 // Determine if the application is in maintenance mode...
-if (file_exists($maintenance = __DIR__.'/../storage/framework/maintenance.php')) {
+if (file_exists($maintenance = $base.'/storage/framework/maintenance.php')) {
     require $maintenance;
 }
 
@@ -16,11 +21,11 @@ if (file_exists($maintenance = __DIR__.'/../storage/framework/maintenance.php'))
 // Quando o projeto é descomprimido "virgem" no servidor, o .env não existe.
 // O Laravel precisa da APP_KEY para o EncryptCookies, que roda antes de
 // qualquer middleware custom. Por isso criamos o .env aqui, antes do boot.
-$envPath = __DIR__ . '/../.env';
-$envExamplePath = __DIR__ . '/../.env.example';
+$envPath = $base . '/.env';
+$envExamplePath = $base . '/.env.example';
 
-$installed = is_file(__DIR__.'/../storage/app/installed.txt');
-$previous = is_file(__DIR__.'/../.managed-installed');
+$installed = is_file($base.'/storage/app/installed.txt');
+$previous = is_file($base.'/.managed-installed');
 if (! is_file($envPath) && ! $installed && ! $previous) {
     $file = fopen($envPath, 'x');
     if ($file) {
@@ -41,10 +46,10 @@ if (! is_file($envPath) || ($installed && ! preg_match('/^APP_KEY=.+$/m', file_g
 }
 
 // Register the Composer autoloader...
-require __DIR__.'/../vendor/autoload.php';
+require $base.'/vendor/autoload.php';
 
 // Bootstrap Laravel and handle the request...
 /** @var Application $app */
-$app = require_once __DIR__.'/../bootstrap/app.php';
+$app = require_once $base.'/bootstrap/app.php';
 
 $app->handleRequest(Request::capture());

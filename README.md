@@ -2,6 +2,8 @@
 
 > Sistema institucional de BPM (*Business Process Management*) e Central de Demandas, desenvolvido para gestão, automação, padronização, rastreabilidade e parametrização dinâmica de fluxos de trabalho baseado em uma arquitetura orientada a metadados (*Metadata-Driven Architecture*).
 
+**Já usa o Gaspar na HostGator?** Siga o [guia do cPanel](HOSTGATOR.html) incluído no ZIP oficial. Mantenha o banco, a pasta anterior, o arquivo .env e os anexos.
+
 ---
 
 ## 🚀 Visão Geral e Arquitetura

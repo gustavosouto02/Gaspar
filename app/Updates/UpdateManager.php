@@ -14,6 +14,11 @@ final class UpdateManager
 
     public function root(): string
     {
+        if (BrowserInstallation::home()) {
+            Release::check(BrowserInstallation::active() === base_path(), 'A versão ativa mudou.');
+
+            return BrowserInstallation::state();
+        }
         $root = dirname(base_path(), 2);
         Release::check(is_file(base_path('.managed')) && is_link("$root/current") && realpath("$root/current") === base_path(),
             'Requer instalação versionada. Consulte o guia de ativação.');
@@ -23,7 +28,8 @@ final class UpdateManager
 
     public function key(): string
     {
-        return trim(file_get_contents($this->root().'/release.pub'));
+        return BrowserInstallation::home() ? BrowserInstallation::key()
+            : trim(file_get_contents($this->root().'/release.pub'));
     }
 
     public function current(): string
@@ -58,6 +64,7 @@ final class UpdateManager
 
     public function apply(string $tag, bool $allowBreaking, ?string $local = null, bool $full = false, bool $dryRun = false): void
     {
+        Release::check(! BrowserInstallation::home(), 'Use Administração → Atualizações para esta instalação pelo navegador.');
         $root = $this->root();
         $key = $this->key();
         $source = base_path();

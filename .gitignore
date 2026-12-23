@@ -27,3 +27,10 @@ Thumbs.db
 /.managed*
 /dist/
 *.secret
+
+/.gaspar/
+/bootstrap/release.pub
+/.github/scripts/__pycache__/
+/prepared/
+
+/entrega-hostgator/
