@@ -3,7 +3,7 @@
 // Cada requisição e cada processo Artisan mantêm a trava até o encerramento.
 // Em instalações simples não há diretório de controle.
 $versionDir = dirname(__DIR__);
-if (is_file($versionDir.'/.managed')) {
+if (! isset($GLOBALS['gasparHome']) && is_file($versionDir.'/.managed')) {
     $GLOBALS['gasparExternalDatabase'] = getenv('DB_DATABASE') !== false || isset($_SERVER['DB_DATABASE']) || isset($_ENV['DB_DATABASE']);
     $root = dirname($versionDir, 2);
     $GLOBALS['gasparAccess'] = fopen($root.'/access.lock', 'r+');

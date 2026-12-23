@@ -14,13 +14,7 @@ final class DatabaseCopy
         Release::check($config['driver'] === 'mysql' && empty($config['url'])
             && $source === DB::scalar('SELECT DATABASE()') && preg_match('/^[a-zA-Z0-9_-]+$/D', $source)
             && preg_match('/^gaspar_[a-f0-9]{16}$/D', $database), 'Use MySQL dedicado e DB_DATABASE sem DB_URL.');
-        Release::check(DB::scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()
-            AND (table_type <> 'BASE TABLE' OR engine <> 'InnoDB')") == 0
-            && DB::scalar('SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = DATABASE()') == 0
-            && DB::scalar('SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = DATABASE()') == 0
-            && DB::scalar('SELECT COUNT(*) FROM information_schema.events WHERE event_schema = DATABASE()') == 0
-            && DB::scalar('SELECT COUNT(*) FROM information_schema.key_column_usage WHERE table_schema = DATABASE()
-            AND referenced_table_schema <> DATABASE()') == 0, 'A cópia automática exige tabelas InnoDB sem objetos externos.');
+        $this->checkSource();
         $schema = DB::selectOne('SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation_name
             FROM information_schema.schemata WHERE schema_name = DATABASE()');
         $bytes = DB::scalar('SELECT SUM(data_length + index_length) FROM information_schema.tables WHERE table_schema = DATABASE()');
@@ -46,10 +40,22 @@ final class DatabaseCopy
         $this->validate($database);
     }
 
+    public function checkSource(): void
+    {
+        Release::check(DB::scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()
+            AND (table_type <> 'BASE TABLE' OR engine <> 'InnoDB')") == 0
+            && DB::scalar('SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = DATABASE()') == 0
+            && DB::scalar('SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = DATABASE()') == 0
+            && DB::scalar('SELECT COUNT(*) FROM information_schema.events WHERE event_schema = DATABASE()') == 0
+            && DB::scalar('SELECT COUNT(*) FROM information_schema.key_column_usage WHERE table_schema = DATABASE()
+            AND referenced_table_schema <> DATABASE()') == 0, 'A cópia automática exige tabelas InnoDB sem objetos externos.');
+    }
+
     // Preservação estrita. Aceita novas colunas e tabelas, nunca descarta ou reescreve valores existentes.
     public function validate(string $database): void
     {
-        Release::check((bool) preg_match('/^gaspar_[a-f0-9]{16}$/D', $database), 'Nome de cópia inválido.');
+        Release::check((bool) preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $database)
+            && strcasecmp($database, DB::scalar('SELECT DATABASE()')) !== 0, 'Nome de cópia inválido.');
         $columns = DB::select('SELECT table_name AS tbl, column_name AS col FROM information_schema.columns
             WHERE table_schema = DATABASE() ORDER BY table_name, ordinal_position');
         $tables = [];

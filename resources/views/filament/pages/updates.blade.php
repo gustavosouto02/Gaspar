@@ -1,4 +1,13 @@
 <x-filament-panels::page>
+    @if ($ticket)
+        <form method="post" action="/gaspar-ativar" x-init="$nextTick(() => $el.submit())">
+            <input type="hidden" name="ticket" value="{{ $ticket }}">
+            <x-filament::button type="submit">Concluir a atualização</x-filament::button>
+        </form>
+    @endif
+    @if ($result)
+        <p role="status">{{ $result }}</p>
+    @endif
     <x-filament::section heading="Versão instalada">
         @if ($version)
             <p class="text-xl font-semibold">{{ $version }}</p>
@@ -13,7 +22,10 @@
             @if ($plan['breaking'])
                 <p class="mt-2 font-semibold text-danger-600">Esta versão contém mudanças incompatíveis. Faça um ensaio antes da instalação.</p>
             @endif
-            <p class="my-2">O Gaspar cria um backup e valida o banco em uma cópia antes da troca.</p>
+            <p class="my-2">O Gaspar faz o backup antes da troca. Se houver migrações, as alterações serão testadas em outro banco.
+                @if ($plan['needs_database'] ?? false)
+                    Prepare um banco vazio no cPanel para esta versão.
+                @endif</p>
             <x-filament::link href="https://github.com/{{ config('updates.repository') }}/releases/tag/{{ $plan['tag'] }}" target="_blank">Ler notas da versão</x-filament::link>
         </x-filament::section>
     @endif

@@ -54,7 +54,19 @@ final class Repository
             'Origem não homologada. Confira se há uma versão intermediária.');
         $package = $full ? $manifest['full'] : $from['delta'];
 
-        return ['tag' => $tag, 'breaking' => $manifest['breaking']
+        $needsDatabase = false;
+        if (BrowserInstallation::home()) {
+            $inventory = Release::verify($this->asset($tag, 'release.json', $local), $this->asset($tag, 'release.sig', $local), $key);
+            Release::check($inventory['tag'] === $tag && $inventory['commit'] === $manifest['commit'], 'Inventário de outra versão.');
+            foreach ($inventory['files'] as $path => $hash) {
+                if (str_starts_with($path, 'database/migrations/') && ! isset($current['files'][$path])) {
+                    $needsDatabase = true;
+                    break;
+                }
+            }
+        }
+
+        return ['tag' => $tag, 'needs_database' => $needsDatabase, 'breaking' => $manifest['breaking']
             || explode('.', $tag)[0] !== explode('.', $current['tag'])[0], 'package' => $package];
     }
 

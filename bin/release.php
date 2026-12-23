@@ -29,6 +29,8 @@ $sign = function (string $name, array $data) use ($out, $key) {
     Release::check(file_put_contents("$out/$name.json", $json) === strlen($json)
         && file_put_contents("$out/$name.sig", base64_encode(sodium_crypto_sign_detached($json, $key))) === 88, 'Falha ao assinar arquivos.');
 };
+// Chave pública fixada no pacote, coberta pelo inventário assinado.
+Release::check(file_put_contents("$tree/bootstrap/release.pub", $public.PHP_EOL) !== false, 'Falha ao incluir a chave pública.');
 $files = [];
 foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tree, FilesystemIterator::SKIP_DOTS)) as $item) {
     $name = substr($item->getPathname(), strlen($tree) + 1);
