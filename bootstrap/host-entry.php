@@ -32,6 +32,33 @@ function gasparHostedBase(string $home, string $state): string
     $activation = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
         && parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) === '/gaspar-ativar';
     $initial = ! is_file("$state/active");
+    // O assistente terminou, mas a queda veio antes do registro final. Só vale para instalação nova:
+    // uma adoção sempre grava o histórico antes de ativar.
+    if (is_file("$home/.managed-installed") && is_file("$home/storage/app/installed.txt") && is_file("$home/.env")
+        && ! is_file("$state/history.jsonl") && ($initial || ! is_file("$home/.managed"))) {
+        if (! is_file("$home/.managed")) {
+            file_put_contents("$home/.managed", 'browser');
+        }
+        if ($initial) {
+            file_put_contents("$state/active", 'initial');
+        }
+        @unlink("$state/fresh");
+        $initial = false;
+    }
+    // Pacote assinado recém-extraído: segue para o assistente de instalação. A marca preserva o modo
+    // depois que o .env automático é criado. Dados copiados de outra instalação nunca entram aqui.
+    if ($initial && ! is_file("$home/.managed") && ! is_file("$home/storage/app/installed.txt")
+        && ! is_file("$home/.managed-installed") && (is_file("$state/fresh") || ! is_file("$home/.env"))) {
+        if (! is_file("$state/fresh")) {
+            @file_put_contents("$state/fresh", 'fresh');
+        }
+        $GLOBALS['gasparFresh'] = true;
+        if (PHP_SAPI !== 'cli') {
+            gasparAsset($home);
+        }
+
+        return $home;
+    }
     if ($initial && is_file("$home/.managed")) {
         gasparStop('Registro da versão ativa ausente. Restaure a pasta .gaspar do backup.');
     }

@@ -26,7 +26,7 @@ code {font:10pt "DejaVu Sans Mono",monospace;color:#005e55}
 </head>
 <body>
 <section>
-<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 1 de 3</span>GASPAR</div>
+<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 1 de 4</span>GASPAR</div>
 <h1>Prepare a troca no cPanel</h1>
 <p><b>Já usa a versão com o menu Atualizações ativado?</b> Vá direto à página 3. Para transferir uma instalação antiga com dados e anexos, siga os passos abaixo. Separe o ZIP completo recebido e combine um horário com o administrador. Confirme com o suporte se o domínio usa PHP 8.3 ou 8.4, com zip, sodium e pdo_mysql ativos. O teste foi feito com PHP 8.4 e MySQL 8.4.</p>
 <div class="box stop"><b>Preserve o site antigo.</b> Nunca extraia o ZIP sobre ele. Mantenha o banco original e a pasta antiga. Não use as opções de desinstalar ou instalar do zero.</div>
@@ -43,13 +43,13 @@ code {font:10pt "DejaVu Sans Mono",monospace;color:#005e55}
 <p class="small">Se os anexos estiverem em outro lugar ou o site antigo usar uma pasta chamada “current”, peça ajuda para localizar a versão ativa antes da troca.</p>
 </section>
 <section class="second">
-<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 2 de 3</span>GASPAR</div>
+<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 2 de 4</span>GASPAR</div>
 <h1>Ative e confira o Gaspar</h1>
 <h2><i>04</i> Aponte o endereço para a versão nova</h2>
 <p>Em <b>Domínios</b>, escolha o endereço exclusivo do Gaspar e clique em <b>Gerenciar</b>. Se permitir alterar a pasta do site, indique <code>gaspar-novo/gaspar/public</code>. Confira o final <code>/public</code>. Use o mesmo endereço com HTTPS, sem subpasta.</p>
 <div class="box"><b>Se a pasta do domínio for fixa</b>, use a opção abaixo somente com uma pasta pública vazia, chamada <code>public_html</code> ou dentro dela. Copie os dois arquivos <code>index.php</code> e <code>.htaccess</code> de <code>gaspar-novo/gaspar/entrada-cpanel</code> para essa pasta pública. Se já houver arquivos, pare e peça ao suporte para preservar o site antigo e preparar a entrada sem sobrescrever nada.</div>
 <h2><i>05</i> Abra o endereço do Gaspar</h2>
-<p>Na tela <b>Preparar o Gaspar existente</b>, o administrador deve preencher o e-mail e a senha que já usa no Gaspar. Se aparecer a tela de instalação do zero, pare e confira a pasta do site. Não informe a senha da hospedagem.</p>
+<p>Na tela <b>Preparar o Gaspar existente</b>, o administrador deve preencher o e-mail e a senha que já usa no Gaspar. Se aparecer a tela de instalação do zero, pare: falta copiar o <code>.env</code> ou o conteúdo de <code>storage/app</code> (inclusive <code>installed.txt</code>) ou o endereço aponta para a pasta errada. Não preencha esse assistente com o banco atual. Não informe a senha da hospedagem.</p>
 <p><b>Só se aparecer o campo de banco vazio</b>, abra <b>Bancos de dados MySQL</b> no cPanel. Crie um banco novo, adicione a ele o mesmo usuário do banco atual e marque todos os privilégios nesse banco novo. Copie o nome completo, com o prefixo, para o Gaspar. Nunca esvazie o banco anterior.</p>
 <p>Confirme o backup e clique em <b>Conferir e ativar</b>. Mantenha a aba aberta até aparecer <b>Versão ativada</b>. Clique em <b>Abrir o Gaspar</b>. Confira uma demanda recente, abra um anexo antigo e verifique as permissões antes de liberar o acesso à equipe. Mantenha a instalação antiga fora do ar.</p>
 <div class="box stop"><b>Se algo falhar</b>, anote a mensagem, mantenha os acessos pausados e chame o suporte. Informe a pasta antiga que anotou. Se já houve novos registros, voltar à versão anterior pode ocultar essas alterações. Não apague pastas ou bancos.</div>
@@ -57,7 +57,7 @@ code {font:10pt "DejaVu Sans Mono",monospace;color:#005e55}
 <p>Volte à mesma aba e clique em <b>Retomar</b> em até três minutos. Se a operação expirar, confira a versão em uso antes de tentar de novo. O Gaspar preserva o banco anterior e interrompe a tentativa se uma gravação ficar incompleta.</p>
 </section>
 <section class="second">
-<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 3 de 3</span>GASPAR</div>
+<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 3 de 4</span>GASPAR</div>
 <h1>Atualize pelo painel</h1>
 <p>Estas instruções valem para quem já ativou o atualizador pelo navegador. A publicação no GitHub deixa a versão disponível. O administrador escolhe quando instalar.</p>
 <div class="box"><b>Se você já está na v1.0.1</b>, abra <b>Administração → Atualizações</b>, clique em <b>Verificar atualizações</b> e siga a confirmação habitual com o backup pronto e os acessos pausados. O diagnóstico e a nova tela de progresso aparecem depois dessa primeira troca. Não extraia o ZIP por cima do sistema.</div>
@@ -71,6 +71,21 @@ code {font:10pt "DejaVu Sans Mono",monospace;color:#005e55}
 <div class="box stop"><b>Se a operação expirar ou parar</b>, consulte o histórico e confira a versão ativa. Se o banco auxiliar ficou parcialmente preenchido, preserve-o. Use outro vazio se for necessário repetir uma migração. Nunca limpe o banco que já tem dados.</div>
 <h2>Como reduzir a quantidade de arquivos</h2>
 <p>Quando aparecer <b>Compactar código antigo</b>, você pode confirmar a senha para guardar as dependências de uma versão antiga em ZIPs privados. O sistema preserva as duas versões mais recentes, os anexos, as configurações e os backups. Faça uma cópia da pasta privada inteira ao salvar seu backup.</p>
+</section>
+<section class="second">
+<div class="top"><span>HOSTGATOR &nbsp; / &nbsp; 4 de 4</span>GASPAR</div>
+<h1>Instale um cliente novo e remova tudo</h1>
+<p>Para um servidor <b>sem</b> Gaspar anterior. Use o mesmo ZIP completo da Release. Ao abrir o endereço aparece o assistente de instalação, e a instalação já nasce pronta para atualizar pelo painel, sem terminal.</p>
+<h2><i>01</i> Envie o pacote</h2>
+<p>Baixe <code>gaspar-vX.Y.Z.zip</code> na página da Release. Na pasta inicial da conta, ao lado de <code>public_html</code>, crie <code>gaspar-novo</code>, envie o ZIP e clique em <b>Extrair</b>. Confira <code>gaspar-novo/gaspar/artisan</code>.</p>
+<h2><i>02</i> Aponte o endereço e crie o banco</h2>
+<p>Em <b>Domínios → Gerenciar</b>, indique <code>gaspar-novo/gaspar/public</code> (ou use a entrada da página 2 em pasta pública fixa e vazia). Em <b>Bancos de dados MySQL</b>, crie um banco <b>vazio</b> e adicione um usuário com todos os privilégios.</p>
+<h2><i>03</i> Abra o endereço e instale</h2>
+<p>Preencha o banco (nome completo, com o prefixo da conta) e o e-mail SMTP. Use <b>Enviar e-mail de teste</b> antes de concluir. O administrador é <code>admin@gaspar.com</code>, com senha aleatória mostrada <b>uma única vez</b>. Anote-a. Depois da instalação, o menu <b>Administração → Atualizações</b> já funciona.</p>
+<div class="box stop"><b>Quem abrir o endereço primeiro pode instalar.</b> Faça o passo 03 logo depois de apontar o domínio. Se a tela pedir um banco que já tem tabelas, escolha outro vazio. Nada é apagado.</div>
+<h2>Desinstalar por completo</h2>
+<p>Em <b>Painel de Controle → Desinstalar sistema</b>, confirme as três etapas com a sua senha. Não há como desfazer. Serão removidos a pasta inteira (versões anteriores, histórico e backups de cada atualização), o ZIP enviado ao lado, os arquivos de entrada em <code>public_html</code> que forem idênticos aos do pacote e o conteúdo de todos os bancos usados.</p>
+<div class="box">Ao terminar, falta só o que o cPanel guarda: apagar em <b>Bancos de dados MySQL</b> os bancos listados na tela final e o usuário, se for exclusivo; remover o cron dos prazos; e ajustar a raiz do domínio, que passa a apontar para uma pasta que não existe mais. Arquivos de entrada que diferirem do pacote são mantidos e avisados na tela.</div>
 </section>
 </body>
 </html>

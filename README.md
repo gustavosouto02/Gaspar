@@ -4,6 +4,8 @@
 
 **Já usa o Gaspar na HostGator?** Siga o [guia do cPanel](HOSTGATOR.html) incluído no ZIP oficial. Mantenha o banco, a pasta anterior, o arquivo .env e os anexos.
 
+**Servidor novo, sem terminal?** Extraia o ZIP oficial da Release, aponte o endereço para `gaspar/public` e abra a URL: o assistente instala e o sistema já nasce pronto para atualizar pelo painel. O botão **Desinstalar sistema** remove tudo, inclusive versões e backups. Veja a [seção 5-A](docs/atualizacoes.md).
+
 ---
 
 ## 🚀 Visão Geral e Arquitetura
