@@ -11,6 +11,8 @@ use App\Models\User;
 use App\Enums\UserRoleEnum;
 use App\Support\EnvFile;
 use App\Support\MailSettings;
+use App\Updates\BrowserInstallation;
+use App\Updates\BrowserUninstall;
 use PDO;
 use Exception;
 
@@ -20,6 +22,15 @@ class InstaladorController extends Controller
      * Chave de sessão gravada pelo assistente do Painel de Controle após as confirmações e a senha.
      */
     public const UNINSTALL_AUTHORIZATION_KEY = 'uninstall_authorization';
+
+    /**
+     * A instalação simples e a versionada pelo navegador podem ser removidas pelo painel.
+     * A versionada por link current continua exigindo remoção manual.
+     */
+    public static function uninstallAvailable(?string $browserHome, bool $managed): bool
+    {
+        return $browserHome !== null || ! $managed;
+    }
 
     /**
      * Exibe o formulário de instalação.
@@ -171,16 +182,19 @@ class InstaladorController extends Controller
                 // Silencioso
             }
 
-            // O modo versionado depende do link para preservar os anexos.
-            try {
-                Artisan::call('storage:link');
-            } catch (\Exception $e) {
-                if (is_file(base_path('.managed'))) {
-                    throw $e;
+            // Na entrada versionada pelo navegador os anexos saem da própria entrada e o link é proibido.
+            if (BrowserInstallation::home() === null) {
+                // O modo versionado com link current depende dele para preservar os anexos.
+                try {
+                    Artisan::call('storage:link');
+                } catch (\Exception $e) {
+                    if (is_file(base_path('.managed'))) {
+                        throw $e;
+                    }
                 }
-            }
-            if (is_file(base_path('.managed')) && realpath(public_path('storage')) !== storage_path('app/public')) {
-                throw new \RuntimeException('Link dos anexos indisponível.');
+                if (is_file(base_path('.managed')) && realpath(public_path('storage')) !== storage_path('app/public')) {
+                    throw new \RuntimeException('Link dos anexos indisponível.');
+                }
             }
         } catch (\Throwable $e) {
             report($e);
@@ -210,6 +224,15 @@ class InstaladorController extends Controller
             return response('Erro ao salvar a instalação. Preserve o banco e restaure a configuração.', 500);
         }
 
+        // A senha só aparece agora. Se o registro falhar, a entrada o completa no próximo acesso.
+        if (BrowserInstallation::home() !== null) {
+            try {
+                BrowserInstallation::enrollFresh();
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
         return response()->view('instalado', [
             'admin_name'        => 'Administrador Gaspar',
             'admin_email'       => 'admin@gaspar.com',
@@ -231,7 +254,8 @@ class InstaladorController extends Controller
      */
     public function executarDesinstalacao(Request $request)
     {
-        abort_if(is_file(base_path('.managed')), 409, 'Instalações versionadas exigem remoção manual.');
+        $home = BrowserInstallation::home();
+        abort_unless(self::uninstallAvailable($home, is_file(base_path('.managed'))), 409, 'Instalações versionadas com link exigem remoção manual.');
         @set_time_limit(300);
         @ignore_user_abort(true);
 
@@ -241,6 +265,16 @@ class InstaladorController extends Controller
 
         if (! auth()->check() || ! auth()->user()->isAdmin()) {
             abort(403, 'Apenas administradores autenticados podem executar a desinstalação.');
+        }
+
+        // Instalação versionada pelo navegador: confere o alvo e levanta tudo o que será removido antes de apagar qualquer coisa.
+        $plan = null;
+        if ($home !== null) {
+            try {
+                $plan = BrowserUninstall::plan($home);
+            } catch (\RuntimeException $e) {
+                abort(409, $e->getMessage());
+            }
         }
 
         // Autorização de uso único: digitar a URL sem passar pelo assistente não desinstala nada
@@ -281,8 +315,18 @@ class InstaladorController extends Controller
             // Prossegue mesmo se db:wipe falhar
         }
 
-        // 2. Tenta excluir o banco de dados inteiro (DROP DATABASE)
-        if (! empty($dbName) && ! empty($dbHost) && ! empty($dbUser) && config('database.default') === 'mysql') {
+        // 2. Instalação versionada: esvazia ou exclui todos os bancos já usados, inclusive os de versões anteriores
+        $dbResults = [];
+        if ($plan !== null && config('database.default') === 'mysql') {
+            DB::disconnect('mysql');
+            $dbResults = BrowserUninstall::wipe($plan['databases']);
+            $statuses = array_column($dbResults, 'status');
+            $dbWiped = $dbResults !== [] && ! in_array('failed', $statuses, true);
+            $dbDropped = $dbWiped && array_diff($statuses, ['dropped', 'missing']) === [];
+        }
+
+        // Tenta excluir o banco de dados inteiro (DROP DATABASE)
+        if ($plan === null && ! empty($dbName) && ! empty($dbHost) && ! empty($dbUser) && config('database.default') === 'mysql') {
             try {
                 DB::disconnect('mysql');
                 $dsn = "mysql:host={$dbHost};port={$dbPort}";
@@ -302,6 +346,11 @@ class InstaladorController extends Controller
         $targetDir = config('app.uninstall_root_path');
         if ($targetDir === null && ! app()->runningUnitTests()) {
             $targetDir = base_path();
+        }
+        if ($plan !== null) {
+            // A raiz da instalação, não a pasta da versão ativa: leva junto .gaspar, versões e backups.
+            $targetDir = $plan['home'];
+            BrowserUninstall::removeEntries($plan['entries']['remove']);
         }
 
         // 3. Remove a trava de instalação e o .env imediatamente
@@ -336,7 +385,13 @@ class InstaladorController extends Controller
         }
 
         // Renderiza a página final estática antes que os arquivos sejam removidos no shutdown
-        return response($this->renderUninstalledHtml($dbName, $dbDropped, $dbWiped), 200)
+        $extra = $plan === null ? [] : [
+            'databases' => $dbResults,
+            'entries_removed' => $plan['entries']['remove'],
+            'entries_kept' => $plan['entries']['keep'],
+        ];
+
+        return response($this->renderUninstalledHtml($dbName, $dbDropped, $dbWiped, $extra), 200)
             ->header('Content-Type', 'text/html; charset=UTF-8');
     }
 
@@ -347,10 +402,13 @@ class InstaladorController extends Controller
      */
     public static function purgeInstallation(string $dir): void
     {
-        $zip = dirname($dir) . DIRECTORY_SEPARATOR . 'gaspar.zip';
-        if (is_file($zip)) {
-            @chmod($zip, 0666);
-            @unlink($zip);
+        $parent = dirname($dir);
+        foreach (@scandir($parent) ?: [] as $name) {
+            // gaspar.zip (pacote simples) e gaspar-vX.Y.Z.zip (pacote assinado da Release)
+            if (preg_match('/^gaspar(?:-v\d+\.\d+\.\d+)?\.zip$/D', $name) && is_file($parent . DIRECTORY_SEPARATOR . $name)) {
+                @chmod($parent . DIRECTORY_SEPARATOR . $name, 0666);
+                @unlink($parent . DIRECTORY_SEPARATOR . $name);
+            }
         }
 
         for ($attempt = 0; $attempt < 5; $attempt++) {
@@ -362,6 +420,12 @@ class InstaladorController extends Controller
             }
 
             usleep(300000);
+        }
+
+        // Pasta de apoio criada só para o Gaspar (por exemplo gaspar-novo), se ficou vazia.
+        if (! file_exists($dir) && preg_match('/^gaspar/i', basename($parent)) && is_dir($parent)
+            && (@scandir($parent) ?: []) === ['.', '..']) {
+            @rmdir($parent);
         }
     }
 
@@ -404,8 +468,26 @@ class InstaladorController extends Controller
     /**
      * Gera o HTML autossuficiente exibido após a desinstalação completa.
      */
-    protected function renderUninstalledHtml(?string $dbName, bool $dbDropped, bool $dbWiped): string
+    protected function renderUninstalledHtml(?string $dbName, bool $dbDropped, bool $dbWiped, array $extra = []): string
     {
+        $versioned = '';
+        if ($extra !== []) {
+            $labels = ['dropped' => 'excluído', 'emptied' => 'esvaziado', 'missing' => 'já não existia', 'failed' => 'NÃO foi possível limpar'];
+            $names = array_map(fn ($db) => '<code>' . e($db['name']) . '</code> (' . ($labels[$db['status']] ?? $db['status']) . ')', $extra['databases'] ?? []);
+            if ($names !== []) {
+                $versioned .= '<li>✓ Bancos usados pela instalação e pelas versões anteriores: ' . implode(', ', $names) . '.</li>';
+            }
+            $versioned .= '<li>✓ Versões, backups e histórico de atualizações removidos.</li>';
+            foreach ($extra['entries_removed'] ?? [] as $path) {
+                $versioned .= '<li>✓ Arquivo de entrada <code>' . e($path) . '</code> removido.</li>';
+            }
+            foreach ($extra['entries_kept'] ?? [] as $path) {
+                $versioned .= '<li>⚠ <code>' . e($path) . '</code> foi mantido porque difere do pacote. Remova manualmente.</li>';
+            }
+            $versioned .= '<li>⚠ Faltam passos do cPanel: apagar em <strong>Bancos de dados MySQL</strong> os bancos acima (e o usuário, se for exclusivo), '
+                . 'remover o cron dos prazos e ajustar a raiz do domínio, que agora aponta para uma pasta que não existe mais.</li>';
+        }
+
         $dbStatusText = $dbDropped
             ? 'Banco de dados <strong>' . e($dbName ?: 'MySQL') . '</strong> excluído completamente do servidor (<code>DROP DATABASE</code>).'
             : ($dbWiped
@@ -489,6 +571,7 @@ class InstaladorController extends Controller
             <li>✓ {$dbStatusText}</li>
             <li>✓ Arquivo <code>.env</code> e credenciais removidos.</li>
             <li>✓ Pasta do projeto e todos os arquivos excluídos do Gerenciador de Arquivos.</li>
+            {$versioned}
         </ul>
     </div>
 </body>

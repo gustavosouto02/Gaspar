@@ -8,6 +8,7 @@ use App\Filament\Widgets\DemandStatsWidget;
 use App\Filament\Widgets\GeneralStatsOverview;
 use App\Filament\Widgets\ValueChainWidget;
 use App\Http\Controllers\InstaladorController;
+use App\Updates\BrowserInstallation;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Placeholder;
@@ -56,7 +57,7 @@ class ControlPanel extends BaseDashboard
             ->label('Desinstalar sistema')
             ->icon('heroicon-o-trash')
             ->color('danger')
-            ->visible(fn (): bool => ! is_file(base_path('.managed')) && (bool) auth()->user()?->isAdmin())
+            ->visible(fn (): bool => InstaladorController::uninstallAvailable(BrowserInstallation::home(), is_file(base_path('.managed'))) && (bool) auth()->user()?->isAdmin())
             ->modalHeading('Desinstalar o Gaspar')
             ->modalSubmitAction(fn ($action) => $action->label('Desinstalar definitivamente')->color('danger'))
             ->steps([
@@ -64,7 +65,9 @@ class ControlPanel extends BaseDashboard
                     ->schema([
                         Placeholder::make('warning')
                             ->label('Tem certeza?')
-                            ->content('Serão apagados o banco de dados, os usuários, processos, demandas, anexos e todos os arquivos do sistema no servidor. Não há como desfazer.'),
+                            ->content(fn (): string => 'Serão apagados o banco de dados, os usuários, processos, demandas, anexos e todos os arquivos do sistema no servidor.'
+                                .(BrowserInstallation::home() !== null ? ' Também serão apagadas as versões anteriores, os backups de cada atualização e o conteúdo de todos os bancos usados.' : '')
+                                .' Não há como desfazer.'),
                         Checkbox::make('confirm_understood')
                             ->label('Entendi o que será apagado')
                             ->accepted(),
