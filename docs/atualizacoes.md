@@ -125,7 +125,29 @@ php versions/gaspar/bin/prepare.php "$GASPAR_PUBLIC_KEY"
 
 3. Aponte o servidor web para `$GASPAR_ROOT/current/public`. Restrinja o acesso ao assistente durante a primeira configuração. Abra o endereço do Gaspar e informe um banco **vazio e exclusivo**. Configure SMTP se necessário. Guarde a senha inicial aleatória e troque-a após o primeiro acesso.
 4. Confira `current/.env`, `current/storage/app/installed.txt`, login e um anexo. Atualize o cron diário para usar o caminho absoluto `/caminho/Gaspar/current/artisan app:check-demand-deadlines` com o PHP CLI. Todos os acessos devem passar por `current`.
-5. Abra **Administração → Atualizações** como administrador. Confira a versão exibida e o acesso ao GitHub. Instalações versionadas bloqueiam a desinstalação pelo painel e o seed de demonstração.
+5. Abra **Administração → Atualizações** como administrador. Confira a versão exibida e o acesso ao GitHub. Instalações versionadas com link `current` bloqueiam a desinstalação pelo painel e o seed de demonstração. A instalação pelo navegador, descrita na seção 5-A, pode ser removida por completo pelo painel.
+
+## 5-A. Instalar do zero e desinstalar pelo navegador
+
+Para um servidor sem Gaspar anterior e sem terminal, use o mesmo ZIP completo da Release. O fluxo é o do assistente de hoje: extrair, apontar o endereço para `public` e abrir a URL.
+
+1. Extraia `gaspar-vX.Y.Z.zip` numa pasta privada fora da raiz web, por exemplo `gaspar-novo`. Deve existir `gaspar-novo/gaspar/artisan`.
+2. Aponte o endereço para `gaspar-novo/gaspar/public`. Crie no cPanel um banco MySQL vazio e um usuário com todos os privilégios nele.
+3. Abra o endereço. Um pacote recém-extraído, sem `.env` copiado de outra instalação nem `storage/app/installed.txt`, abre o assistente `/instalar`: banco, e-mail SMTP e administrador `admin@gaspar.com` com senha aleatória, mostrada uma vez.
+4. Ao concluir, a instalação é registrada como a versão `initial`, com `.managed` igual a `browser` e uma linha "Instalação nova" no histórico. É o mesmo estado de uma instalação adotada. **Administração → Atualizações** já funciona, e o assistente não cria `public/storage`, porque os anexos saem da entrada.
+
+Se o assistente terminar mas o registro final falhar, o próximo acesso o completa sozinho. Dados copiados de outra instalação (`.env` com `storage/app/installed.txt`) levam à tela de adoção da seção 6, nunca ao assistente. Um banco que já tem tabelas é sempre recusado.
+
+**Desinstalação.** O botão **Desinstalar sistema** do Painel de Controle, com as três confirmações e a senha, remove tudo o que o Gaspar guardou no servidor:
+
+- A pasta inteira da instalação, inclusive `.gaspar`, as versões anteriores e o `backup.sql` de cada atualização.
+- Os ZIPs `gaspar.zip` e `gaspar-vX.Y.Z.zip` ao lado da pasta e a pasta de apoio, como `gaspar-novo`, se ficar vazia.
+- Os arquivos `index.php` e `.htaccess` copiados de `entrada-cpanel` para a pasta pública, somente se forem idênticos aos do pacote. Se diferirem, ficam e a tela final avisa.
+- O conteúdo de todos os bancos citados por algum `.env` da instalação, das versões e das operações. O sistema tenta `DROP DATABASE` e, se o usuário MySQL não puder, apaga tabelas, views, rotinas e eventos.
+
+A operação é recusada se o alvo não for a raiz de uma instalação assinada, se for a pasta pessoal da conta ou uma pasta pública, ou se houver uma atualização em andamento. Faltam sempre os passos que só o cPanel faz: apagar os bancos vazios e o usuário MySQL, remover o cron e ajustar a raiz do domínio.
+
+Para provar o fluxo com um MySQL efêmero, rode `GASPAR_MYSQL_BIN=/caminho/para/mysql/bin tests/Integration/fresh-install-mysql.sh`. Ele constrói duas versões, instala pela URL, atualiza com migration pelo navegador e desinstala.
 
 ## 6. Adotar um cliente já instalado
 
