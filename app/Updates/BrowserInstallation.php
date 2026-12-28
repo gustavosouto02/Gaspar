@@ -135,6 +135,22 @@ final class BrowserInstallation
         }
     }
 
+    /** Registra uma instalação nova, feita pelo assistente, no mesmo estado de uma instalação adotada. */
+    public static function enrollFresh(): void
+    {
+        $root = self::state();
+        $base = base_path();
+        Release::check(self::home() === $base && is_file("$base/storage/app/installed.txt"), 'A instalação ainda não foi concluída.');
+        $release = Release::read($base, self::key());
+        self::folder("$root/operations");
+        self::folder("$root/versions");
+        self::put("$base/.managed-installed", 'installed');
+        self::put("$base/.managed", 'browser');
+        self::put("$root/active", 'initial');
+        @unlink("$root/fresh");
+        self::record(['id' => bin2hex(random_bytes(8)), 'from' => 'Instalação nova', 'to' => $release['tag']], 'Ativada');
+    }
+
     public static function commitVersion(string $op, string $source, string $target, string $active, string $slot): void
     {
         $root = self::state();
