@@ -2,12 +2,13 @@
 
 namespace App\Policies;
 
-use App\Enums\UserRoleEnum;
 use App\Models\Client;
 use App\Models\User;
 
 class ClientPolicy
 {
+    use AuthorizesCadastro;
+
     public function viewAny(User $user): bool
     {
         return true;
@@ -20,16 +21,16 @@ class ClientPolicy
 
     public function create(User $user): bool
     {
-        return $user->user_role === UserRoleEnum::ADMIN;
+        return $this->managesCadastro($user, Client::class);
     }
 
     public function update(User $user, Client $client): bool
     {
-        return $user->user_role === UserRoleEnum::ADMIN;
+        return $this->managesCadastro($user, Client::class);
     }
 
     public function delete(User $user, Client $client): bool
     {
-        return $user->user_role === UserRoleEnum::ADMIN;
+        return $this->managesCadastro($user, Client::class);
     }
 }

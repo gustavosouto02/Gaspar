@@ -147,6 +147,8 @@ Se o assistente terminar mas o registro final falhar, o próximo acesso o comple
 
 A operação é recusada se o alvo não for a raiz de uma instalação assinada, se for a pasta pessoal da conta ou uma pasta pública, ou se houver uma atualização em andamento. Faltam sempre os passos que só o cPanel faz: apagar os bancos vazios e o usuário MySQL, remover o cron e ajustar a raiz do domínio.
 
+Para ler o manual dentro do painel, abra `/admin/leiame` como administrador (Administração → Sistema). O menu Sistema reúne as abas Manual (com o guia do cPanel), E-mail e Atualizações, cada uma no seu endereço.
+
 Para provar o fluxo com um MySQL efêmero, rode `GASPAR_MYSQL_BIN=/caminho/para/mysql/bin tests/Integration/fresh-install-mysql.sh`. Ele constrói duas versões, instala pela URL, atualiza com migration pelo navegador e desinstala.
 
 ## 6. Adotar um cliente já instalado

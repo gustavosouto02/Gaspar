@@ -4,83 +4,54 @@ namespace App\Policies;
 
 use App\Models\CustomRecord;
 use App\Models\User;
-use App\Enums\UserRoleEnum;
 
 class CustomRecordPolicy
 {
+    use AuthorizesCadastro;
+
     /**
-     * Determina se o usuário pode ver a lista de registros.
+     * Todos os usuários autenticados veem a lista e cada registro.
      */
     public function viewAny(User $user): bool
     {
-        return true; // Todos os usuários autenticados podem ver a lista
+        return true;
     }
 
-    /**
-     * Determina se o usuário pode visualizar um registro específico.
-     */
     public function view(User $user, CustomRecord $customRecord): bool
     {
-        return true; // Todos podem visualizar qualquer registro
+        return true;
     }
 
     /**
-     * Determina se o usuário pode criar novos registros.
+     * Sem saber o cadastro, basta ser Administrador ou Gestor de algum. A conferência exata,
+     * do cadastro escolhido, é feita pelas páginas de criação.
      */
     public function create(User $user): bool
     {
-        return true; // Todos os usuários autenticados podem preencher fichas
+        return $this->managesCadastro($user, null) || $user->managedRecordTypes()->exists();
     }
 
     /**
-     * Determina se o usuário pode editar/atualizar um registro.
+     * Editar, excluir e restaurar: Administrador ou Gestor do cadastro do registro.
+     * Ser o criador não basta.
      */
     public function update(User $user, CustomRecord $customRecord): bool
     {
-        // Administrador pode editar qualquer registro
-        if ($user->user_role === UserRoleEnum::ADMIN) {
-            return true;
-        }
-
-        // Usuários normais só podem editar se foram os criadores do registro
-        return $customRecord->created_by === $user->id;
+        return $this->managesCadastro($user, $customRecord->custom_record_type_id);
     }
 
-    /**
-     * Determina se o usuário pode excluir um registro.
-     */
     public function delete(User $user, CustomRecord $customRecord): bool
     {
-        // Administrador pode excluir qualquer registro
-        if ($user->user_role === UserRoleEnum::ADMIN) {
-            return true;
-        }
-
-        // Usuários normais só podem excluir se foram os criadores do registro
-        return $customRecord->created_by === $user->id;
+        return $this->managesCadastro($user, $customRecord->custom_record_type_id);
     }
 
-    /**
-     * Determina se o usuário pode restaurar um registro excluído logicamente.
-     */
     public function restore(User $user, CustomRecord $customRecord): bool
     {
-        if ($user->user_role === UserRoleEnum::ADMIN) {
-            return true;
-        }
-
-        return $customRecord->created_by === $user->id;
+        return $this->managesCadastro($user, $customRecord->custom_record_type_id);
     }
 
-    /**
-     * Determina se o usuário pode excluir permanentemente um registro.
-     */
     public function forceDelete(User $user, CustomRecord $customRecord): bool
     {
-        if ($user->user_role === UserRoleEnum::ADMIN) {
-            return true;
-        }
-
-        return $customRecord->created_by === $user->id;
+        return $this->managesCadastro($user, $customRecord->custom_record_type_id);
     }
 }

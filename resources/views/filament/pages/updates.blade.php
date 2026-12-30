@@ -1,4 +1,5 @@
 <x-filament-panels::page>
+    @include('filament.partials.system-tabs')
     @if ($ticket)
         <form method="post" action="/gaspar-progresso" x-init="$nextTick(() => $el.submit())">
             <input type="hidden" name="ticket" value="{{ $ticket }}">
