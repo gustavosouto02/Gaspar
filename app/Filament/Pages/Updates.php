@@ -43,6 +43,14 @@ class Updates extends Page
     #[Locked]
     public array $diagnostics = [];
 
+    /**
+     * O item do menu é único e fica em Sistema; esta tela aparece nas abas dele.
+     */
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
+    }
+
     public static function canAccess(): bool
     {
         return (bool) auth()->user()?->isAdmin();

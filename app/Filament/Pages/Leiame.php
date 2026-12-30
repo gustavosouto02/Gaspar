@@ -2,6 +2,8 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Pages\MailConfiguration;
+use Filament\Navigation\NavigationItem;
 use Filament\Pages\Page;
 use Livewire\Attributes\Url;
 
@@ -13,18 +15,39 @@ class Leiame extends Page
 {
     protected static ?string $slug = 'leiame';
 
-    protected static ?string $navigationIcon = 'heroicon-o-book-open';
+    protected static ?string $navigationIcon = 'heroicon-o-cog-8-tooth';
 
     protected static ?string $navigationGroup = 'Administração';
 
-    protected static ?string $navigationLabel = 'Manual (LEIAME)';
+    protected static ?string $navigationLabel = 'Sistema';
 
-    protected static ?string $title = 'Manual de instalação, atualização e desinstalação';
+    protected static ?string $title = 'Manual';
 
     protected static string $view = 'filament.pages.leiame';
 
     #[Url]
     public string $documento = 'leiame';
+
+    /**
+     * Uma única entrada no menu para Manual, Configuração de E-mail e Atualizações. As três telas
+     * mostram as mesmas abas e mantêm os próprios endereços.
+     */
+    public static function getNavigationItems(): array
+    {
+        $rotas = array_map(
+            fn (string $pagina) => $pagina::getRouteName(),
+            [static::class, MailConfiguration::class, Updates::class],
+        );
+
+        return [
+            NavigationItem::make(static::getNavigationLabel())
+                ->group(static::getNavigationGroup())
+                ->icon(static::getNavigationIcon())
+                ->isActiveWhen(fn (): bool => request()->routeIs(...$rotas))
+                ->sort(static::getNavigationSort())
+                ->url(static::getNavigationUrl()),
+        ];
+    }
 
     public static function canAccess(): bool
     {

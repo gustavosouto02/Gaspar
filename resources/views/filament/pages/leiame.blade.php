@@ -1,4 +1,5 @@
 <x-filament-panels::page>
+    @include('filament.partials.system-tabs')
     <div class="flex gap-2">
         <x-filament::button tag="a" :href="url('admin/leiame')" :color="$documento === 'leiame' ? 'primary' : 'gray'" size="sm">
             Manual (LEIAME)
