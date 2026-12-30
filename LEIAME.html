@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Manual de Instalação e Desinstalação - Gaspar</title>
+    <title>Manual de Instalação, Atualização e Desinstalação - Gaspar</title>
     <style>
         :root {
             --primary: #2563eb;
@@ -156,15 +156,20 @@
     <div class="container">
         <div class="header">
             <h1>Gaspar</h1>
-            <p>Manual de instalação e atualização</p>
+            <p>Manual de instalação, atualização e desinstalação</p>
         </div>
 
         <div class="content">
             <div class="alert alert-info">
-                <strong>Já usa o Gaspar na HostGator?</strong> Abra o <a href="HOSTGATOR.html">guia do cPanel</a> incluído no pacote assinado e siga apenas esse guia. Preserve o banco e os anexos. Não use o instalador abaixo.<br><br><strong>Outros cenários</strong> O <code>gaspar.zip</code> simples usa o assistente abaixo. Para versões assinadas como <code>gaspar-v1.0.0.zip</code>, o responsável técnico deve preparar a instalação versionada primeiro. Consulte o guia <code>docs/atualizacoes.md</code> do repositório.
+                <strong>Qual pacote usar?</strong><br>
+                <strong>Recomendado: <code>gaspar-vX.Y.Z.zip</code></strong>, o ZIP assinado da página de Releases do GitHub. Ele instala pelo navegador e depois se atualiza e se desinstala pelo próprio painel, sem terminal.<br>
+                <code>gaspar.zip</code> simples (gerado com <code>./build.sh</code>) instala pelo mesmo assistente, mas <strong>não</strong> recebe atualizações pelo painel.
+            </div>
+            <div class="alert alert-info">
+                <strong>Já usa o Gaspar na HostGator, sem o atualizador?</strong> Abra o <a href="HOSTGATOR.html">guia do cPanel</a> incluído no pacote assinado e siga a adoção. Preserve o banco e os anexos. Não use o instalador abaixo.
             </div>
             <div class="alert alert-danger">
-                <strong>Já utiliza o Gaspar?</strong> Preserve os arquivos e o banco. Nunca extraia por cima de uma instalação existente. Após a preparação, use <strong>Administração → Atualizações</strong> para verificar versões, ler as mudanças e confirmar com sua senha. Aguarde a conclusão e confira o histórico. Se a operação falhar, informe o responsável técnico.
+                <strong>Já tem o Gaspar funcionando?</strong> Nunca extraia um ZIP por cima da instalação existente nem rode o assistente de novo. Para atualizar, use <a href="#atualizar">a seção 3</a>.
             </div>
 
             <h2>🚀 Requisitos do Servidor</h2>
@@ -175,38 +180,45 @@
                 <li>Extensões PHP padrão do Laravel (BCMath, Ctype, Fileinfo, JSON, Mbstring, OpenSSL, PDO, Tokenizer, XML)</li>
             </ul>
 
-            <h2>📥 1. Instalação do Sistema (Primeiro Uso)</h2>
-            
-            <h3>Passo 1: Upload e Extração</h3>
+            <h2 id="instalar">📥 1. Instalação do Sistema (Primeiro Uso)</h2>
+            <p style="margin-bottom: 1rem;">O caminho é o mesmo nos dois pacotes: enviar, extrair, abrir a URL e preencher o assistente. Um servidor <strong>sem</strong> Gaspar anterior vai direto para o assistente.</p>
+
+            <h3>Passo 1: Banco de dados</h3>
             <ol>
-                <li>Envie o <code>gaspar.zip</code> para uma pasta nova e privada. Configure a raiz web na subpasta <code>public</code> da aplicação.</li>
-                <li>Descompacte o arquivo <code>.zip</code>. Ele irá extrair todos os arquivos do projeto.</li>
+                <li>No cPanel, abra <strong>Bancos de dados MySQL</strong> e crie um banco <strong>vazio e exclusivo</strong> do Gaspar.</li>
+                <li>Crie um usuário e adicione-o ao banco com <strong>todos os privilégios</strong>.</li>
+                <li>Anote o nome completo do banco e do usuário, <strong>com o prefixo da conta</strong> (algo como <code>conta_gaspar</code>).</li>
             </ol>
 
-            <h3>Passo 2: Permissões de Escrita</h3>
-            <p class="alert alert-info" style="margin-top: 1rem;">
-                O servidor web precisará criar o <code>.env</code> e a trava <code>.managed-installed</code> na raiz privada. Garanta que as pastas <code>storage</code> e <code>bootstrap/cache</code> possuam permissão <strong>775</strong>.
-            </p>
-
-            <h3>Passo 3: Acesso e Assistente Web</h3>
+            <h3>Passo 2: Upload e extração</h3>
             <ol>
-                <li>Abra o seu navegador e acesse a URL correspondente à pasta onde você extraiu o sistema. <br>
-                    <span class="highlight">Exemplo:</span> <code>https://gaspar.seusite.com.br</code>
-                </li>
-                <li>O sistema detectará automaticamente que é o primeiro acesso e redirecionará você para o <strong>Assistente de Instalação</strong>.</li>
+                <li>Na pasta inicial da conta, <strong>ao lado de</strong> <code>public_html</code> (nunca dentro dela), crie uma pasta nova e privada, como <code>gaspar-novo</code>.</li>
+                <li>Envie o ZIP (<code>gaspar-vX.Y.Z.zip</code>) para essa pasta e clique em <strong>Extrair</strong>. Deve surgir <code>gaspar-novo/gaspar/artisan</code>. Mantenha o ZIP onde está: a desinstalação o remove depois.</li>
+                <li>Não copie <code>.env</code> nem arquivos de outra instalação. Isso desvia o acesso para a tela de adoção, e não para o assistente.</li>
             </ol>
 
-            <h3>Passo 4: Configuração no Assistente</h3>
+            <h3>Passo 3: Aponte o endereço para a pasta <code>public</code></h3>
             <ol>
-                <li><strong>Banco de Dados MySQL:</strong> Use um banco vazio e exclusivo. Insira host, porta, usuário, senha e nome do banco. Se o banco não existir e seu usuário tiver privilégios, o sistema tentará criá-lo automaticamente.</li>
-                <li><strong>Provedor de E-mail (SMTP):</strong> preencha seguindo a seção <a href="#email">2. Configurando o E-mail</a> e use o botão <strong>Enviar teste</strong> para conferir antes de instalar. Se ainda não tiver os dados, deixe o servidor em branco e configure depois pelo painel.</li>
+                <li>Em <strong>Domínios</strong> (ou <strong>Subdomínios</strong>), defina a raiz do documento como <code>gaspar-novo/gaspar/public</code>.</li>
+                <li>Se a hospedagem exigir que o site fique em <code>public_html</code>, use os arquivos da pasta <code>entrada-cpanel</code>, conforme o <a href="HOSTGATOR.html">guia do cPanel</a>.</li>
+                <li>Garanta permissão <strong>775</strong> em <code>storage</code> e <code>bootstrap/cache</code>. O servidor precisa criar o <code>.env</code> e a trava <code>.managed-installed</code> na pasta privada.</li>
+            </ol>
+
+            <h3>Passo 4: Abra a URL e use o assistente</h3>
+            <ol>
+                <li>Acesse o endereço (exemplo: <code>https://gaspar.seusite.com.br</code>). O sistema detecta o primeiro acesso e abre o <strong>Assistente de Instalação</strong>.</li>
+                <li><strong>Banco de Dados MySQL:</strong> host (normalmente <code>localhost</code>), porta, usuário, senha e nome completo do banco do Passo 1. Um banco que já tenha tabelas é recusado, e nada é apagado.</li>
+                <li><strong>Provedor de E-mail (SMTP):</strong> preencha conforme a seção <a href="#email">2. Configurando o E-mail</a> e use <strong>Enviar e-mail de teste</strong> antes de concluir. Sem os dados, deixe o servidor em branco e configure depois pelo painel.</li>
                 <li>Clique em <strong>Instalar Gaspar</strong>.</li>
             </ol>
             <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -0.5rem; margin-bottom: 1.5rem; margin-left: 1.5rem;">
-                <em>O que acontece por baixo dos panos:</em> O sistema gera as chaves de criptografia, cria o arquivo <code>.env</code> com as configurações informadas, constrói todas as tabelas do banco de dados e cria a trava de segurança (<code>installed.txt</code>).
+                <em>O que acontece por baixo dos panos:</em> o sistema gera as chaves de criptografia, cria o <code>.env</code>, constrói as tabelas e grava a trava <code>installed.txt</code>. Com o ZIP assinado ele também registra a instalação como a versão inicial, e o menu <strong>Administração → Atualizações</strong> já funciona.
             </p>
             <div class="alert alert-danger">
-                <strong>Primeiro acesso:</strong> o assistente cria o administrador <code>admin@gaspar.com</code> com uma senha aleatória exibida ao concluir. Troque a senha logo após entrar, no menu <strong>Usuários</strong>.
+                <strong>Anote a senha agora.</strong> O assistente cria o administrador <code>admin@gaspar.com</code> com uma <strong>senha aleatória, exibida uma única vez</strong> ao concluir. Ela não pode ser recuperada depois. Entre em <code>/admin/login</code> e troque a senha em <strong>Usuários</strong>.
+            </div>
+            <div class="alert alert-info">
+                <strong>Quem abrir o endereço primeiro instala.</strong> Faça o Passo 4 logo depois de apontar o domínio.
             </div>
 
             <h2 id="email">✉️ 2. Configurando o E-mail</h2>
@@ -312,18 +324,78 @@
             </table>
             <p style="margin-bottom: 1.5rem; color: var(--text-muted); font-size: 0.9rem;">Em outro fuso, use a hora do servidor que corresponde às 8h de Brasília. Se já existir uma tarefa do Gaspar rodando a cada minuto (<code>schedule:run</code>), apague-a.</p>
 
-            <h2>🗑️ 3. Como Desinstalar o Sistema (Wipe Completo)</h2>
-            <p style="margin-bottom: 1rem; color: var(--text-muted);">O botão está disponível apenas em instalações simples. Se você precisar formatar o sistema, limpar todos os dados de testes ou refazer a instalação do zero, use o módulo de desinstalação seguro.</p>
-            
+            <h2 id="atualizar">🔄 3. Atualizar o Sistema</h2>
+            <p style="margin-bottom: 1rem;">Vale para instalações feitas pelo ZIP assinado (ou adotadas pelo guia do cPanel). A atualização é feita pelo painel: o Gaspar baixa a versão assinada do GitHub, confere a assinatura, monta a nova pasta, faz backup e só então a ativa. <strong>Nunca</strong> extraia o ZIP por cima do sistema.</p>
+
+            <h3>3.1. Antes de qualquer atualização</h3>
             <ol>
-                <li>Entre como <strong>Administrador</strong>, abra o <em>Painel de Controle</em> e clique em <strong>Desinstalar sistema</strong>.</li>
-                <li>Confirme que entendeu o que será apagado, digite sua senha e confirme pela última vez.</li>
-                <li>O banco de dados e os arquivos do sistema são apagados. Para reinstalar, envie o pacote novamente ao servidor.</li>
+                <li>Entre como <strong>Administrador</strong> e abra <strong>Administração → Atualizações</strong>.</li>
+                <li>Confira o <strong>Diagnóstico</strong> e resolva o que estiver marcado para revisão.</li>
+                <li>Confira o espaço livre e o limite de arquivos da conta. Cada atualização guarda uma pasta nova, o backup do banco e uma cópia dos anexos.</li>
+                <li>Faça seu próprio backup do banco e da pasta privada. Pause os acessos e as integrações externas durante a troca.</li>
+                <li>Clique em <strong>Verificar atualizações</strong> e leia as notas da versão. Se houver aviso de mudança incompatível, peça um teste com cópia dos dados antes de seguir.</li>
             </ol>
+
+            <h3>3.2. Atualização <u>sem</u> migration (a mais comum)</h3>
+            <p style="margin-bottom: 0.75rem;">Quando a versão nova não muda a estrutura do banco, o Gaspar continua no <strong>mesmo banco</strong>.</p>
+            <ol>
+                <li>Clique em <strong>Atualizar agora</strong> e confirme com a sua senha de administrador.</li>
+                <li>Mantenha a aba aberta até aparecer <strong>Versão ativada</strong>. Se a conexão cair, volte à mesma aba e clique em <strong>Retomar</strong> em até 3 minutos.</li>
+                <li>Clique em <strong>Abrir o Gaspar</strong> e confira uma demanda recente e um anexo antigo.</li>
+            </ol>
+
+            <h3>3.3. Atualização <u>com</u> migration (muda o banco)</h3>
+            <p style="margin-bottom: 0.75rem;">Quando a versão altera tabelas ou colunas, o Gaspar testa a mudança numa <strong>cópia</strong> do banco, e o banco atual fica intacto como backup. Por isso ele pede um <strong>banco vazio novo</strong>.</p>
+            <ol>
+                <li>Em <strong>Bancos de dados MySQL</strong> (cPanel), crie um banco <strong>novo e vazio</strong> e adicione a ele o <strong>mesmo usuário</strong> do banco atual, com todos os privilégios.</li>
+                <li>Na tela de atualização, quando aparecer o campo <strong>banco vazio</strong>, informe o nome completo desse banco novo.</li>
+                <li>Clique em <strong>Atualizar agora</strong>, confirme com a senha e acompanhe até <strong>Versão ativada</strong>. As migrations rodam na cópia e são conferidas (tabelas, colunas, linhas, anexos, administrador, login) antes da troca.</li>
+                <li>Depois da troca, <strong>o banco novo passa a ser o banco do sistema</strong>. O anterior fica guardado, sem uso, e não é apagado.</li>
+            </ol>
+            <div class="alert alert-info">
+                <strong>Depois de uma atualização com migration:</strong> ajuste o seu backup agendado para o banco novo. Só apague o banco antigo no cPanel depois de validar o sistema por alguns dias e de confirmar qual banco está ativo (no Gerenciador de Arquivos: <code>.gaspar/active</code> indica a versão ativa e o <code>.env</code> dela traz o <code>DB_DATABASE</code>). Cada atualização com migration consome um banco vazio novo.
+            </div>
+
+            <h3>3.4. Se algo falhar</h3>
+            <ul>
+                <li>Anote a mensagem, mantenha os acessos pausados e consulte o <strong>histórico</strong> e a versão ativa antes de tentar de novo.</li>
+                <li>Se o banco auxiliar ficou parcialmente preenchido, <strong>preserve-o</strong>. Numa nova tentativa, use outro banco vazio.</li>
+                <li>Nunca esvazie o banco que já tem dados nem apague as pastas de <code>.gaspar</code>. Se já houve registros novos depois da troca, voltar à versão anterior pode ocultá-los. Chame o responsável técnico.</li>
+            </ul>
+            <p style="margin-bottom: 1.5rem; color: var(--text-muted); font-size: 0.9rem;">A pasta <code>.gaspar</code> guarda as versões anteriores e os backups. Quando aparecer <strong>Compactar código antigo</strong>, você pode confirmar a senha para reduzir a quantidade de arquivos. O sistema preserva as duas versões mais recentes, os anexos, as configurações e os backups.</p>
+
+            <h2>🗑️ 4. Como Desinstalar o Sistema (Wipe Completo)</h2>
+            <p style="margin-bottom: 1rem; color: var(--text-muted);">Para formatar o sistema, limpar dados de teste ou refazer a instalação do zero. A desinstalação remove tudo o que o Gaspar guardou no servidor, <strong>mesmo com versões e backups</strong>. Não há como desfazer.</p>
+
+            <ol>
+                <li>Faça um backup, se precisar de algum dado. Entre como <strong>Administrador</strong>, abra o <em>Painel de Controle</em> e clique em <strong>Desinstalar sistema</strong>.</li>
+                <li>Confirme em <strong>três etapas</strong>: leia o aviso, confirme que entendeu o que será apagado e digite a sua senha.</li>
+                <li>Acompanhe a tela final, que lista o resultado de cada item.</li>
+            </ol>
+
+            <h3>O que é removido</h3>
+            <ul>
+                <li>A pasta inteira da instalação, inclusive <code>.env</code>, <code>.gaspar</code>, as <strong>versões anteriores</strong> e o <strong>backup de cada atualização</strong>.</li>
+                <li>O <strong>conteúdo de todos os bancos</strong> usados pela instalação e pelas versões (o ativo e os de atualizações com migration). O sistema tenta excluir o banco e, se o usuário MySQL não puder, apaga tabelas, views, rotinas e eventos.</li>
+                <li>Os ZIPs <code>gaspar.zip</code> e <code>gaspar-vX.Y.Z.zip</code> ao lado da pasta e a pasta de apoio (como <code>gaspar-novo</code>), se ficar vazia.</li>
+                <li>Os arquivos <code>index.php</code> e <code>.htaccess</code> copiados de <code>entrada-cpanel</code> para a pasta pública, <strong>somente se forem idênticos aos do pacote</strong>. Se diferirem, ficam e a tela avisa.</li>
+            </ul>
+
+            <h3>O que continua com você (só o cPanel faz)</h3>
+            <ul>
+                <li>Em <strong>Bancos de dados MySQL</strong>: apagar os bancos listados na tela final e o usuário, se for exclusivo.</li>
+                <li>Remover a <strong>tarefa cron</strong> dos avisos de prazo.</li>
+                <li>Ajustar ou apagar o <strong>domínio ou subdomínio</strong>, cuja raiz aponta para uma pasta que não existe mais.</li>
+            </ul>
+
+            <div class="alert alert-info">
+                <strong>A desinstalação é recusada</strong> se uma atualização estiver em andamento, se o alvo não for a raiz de uma instalação assinada, ou se for a pasta pessoal da conta ou uma pasta pública. Instalações do modelo com terminal (link <code>current</code>) são removidas manualmente.<br>
+                Para reinstalar depois, envie o ZIP novamente e repita a <a href="#instalar">seção 1</a>.
+            </div>
 
             <div class="alert alert-danger" style="margin-top: 2rem;">
                 <strong>⚠️ Dica Importante sobre Segurança:</strong><br><br>
-                Nunca deixe arquivos <code>.zip</code> de backup largados na pasta pública do servidor. Após realizar a extração e verificar que o sistema funciona, apague o arquivo <code>gaspar.zip</code> original do servidor para poupar espaço e manter a segurança.
+                Nunca deixe arquivos <code>.zip</code> de backup largados na pasta pública do servidor. Após realizar a extração e verificar que o sistema funciona, remova o ZIP se ele estiver dentro de <code>public_html</code> ou de qualquer pasta pública. Com o pacote assinado, mantenha-o na pasta privada; ele sai na desinstalação.
             </div>
         </div>
     </div>

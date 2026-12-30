@@ -114,6 +114,27 @@ class User extends Authenticatable implements FilamentUser
     }
 
     /**
+     * O usuário é Gestor do cadastro? Aceita o model do cadastro de sistema (Cliente, Fornecedor...)
+     * ou um cadastro personalizado (o tipo ou o seu id). Administrador não entra aqui: as políticas
+     * o tratam à parte.
+     */
+    public function managesRecordType(CustomRecordType|string|null $type): bool
+    {
+        if ($type === null || $type === '') {
+            return false;
+        }
+
+        $query = $this->managedRecordTypes();
+
+        if ($type instanceof CustomRecordType) {
+            return $query->whereKey($type->getKey())->exists();
+        }
+
+        return $query->where(fn ($q) => $q->where('custom_record_types.id', $type)
+            ->orWhere(fn ($q) => $q->where('model_class', $type)->where('is_system', true)))->exists();
+    }
+
+    /**
      * Macroprocessos dos quais o usuário é Gestor
      */
     public function managedMacroprocesses(): HasMany

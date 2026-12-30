@@ -727,32 +727,21 @@ class MoneyFieldVisibilityTest extends TestCase
         }
     }
 
-    public function test_executor_ve_e_edita_o_valor_no_registro_do_cadastro_mas_nao_na_listagem(): void
+    public function test_executor_ve_o_valor_no_registro_do_cadastro_mas_nao_edita_nem_na_listagem(): void
     {
-        // Só o criador (ou admin) edita o registro
         [$cadastro, $registro] = $this->cadastroComValor($this->executor);
         $colunas = fn () => array_keys(
             Livewire::test(ListCustomRecords::class, ['type_id' => $cadastro->id])->instance()->getTable()->getColumns()
         );
 
-        // Formulário: o executor vê o valor e o grava
+        // Formulário: o executor vê o valor
         $this->actingAs($this->executor);
         $tela = Livewire::test(ViewCustomRecord::class, ['record' => $registro->id, 'type_id' => $cadastro->id]);
         $this->assertSame('800,00', $tela->get('data.data_json.preco_unit'));
 
-        $edicao = Livewire::test(EditCustomRecord::class, ['record' => $registro->id, 'type_id' => $cadastro->id]);
-        $this->assertStringContainsString('Preço', $edicao->html());
-        $edicao
-            ->set('data.data_json.modelo', 'Impressora Y')
-            ->call('save')
-            ->assertHasNoFormErrors();
-        $this->assertSame(['modelo' => 'Impressora Y', 'preco_unit' => '800.00'], $registro->fresh()->data_json);
-
+        // Criar o registro não dá direito a editá-lo: só o Administrador e os Gestores do cadastro editam
         Livewire::test(EditCustomRecord::class, ['record' => $registro->id, 'type_id' => $cadastro->id])
-            ->set('data.data_json.preco_unit', '950,00')
-            ->call('save')
-            ->assertHasNoFormErrors();
-        $this->assertSame('950.00', $registro->fresh()->data_json['preco_unit']);
+            ->assertForbidden();
 
         // Listagem: a coluna de moeda só aparece para admin e gestores do cadastro
         foreach ([$this->executor, $this->gestorMacro] as $usuario) {

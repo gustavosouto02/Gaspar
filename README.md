@@ -90,6 +90,8 @@ Para distribuir versões atualizáveis pelo GitHub, siga o [guia de instalação
 
 ### Método A: Deploy com `build.sh` (Hospedagem HostGator / cPanel — Sem SSH)
 
+> **Dois pacotes, o mesmo assistente.** O **ZIP assinado** `gaspar-vX.Y.Z.zip` (página de Releases do GitHub) instala pelo navegador e depois **atualiza e desinstala pelo painel**, sem terminal: extraia numa pasta privada, aponte o domínio para `gaspar/public`, crie um banco MySQL vazio e abra a URL. O `gaspar.zip` simples gerado abaixo instala pelo mesmo assistente, mas não recebe atualizações pelo painel. O passo a passo completo, com atualização e desinstalação, está no [LEIAME.html](LEIAME.html) incluído no pacote.
+
 Este método gera um pacote `.zip` completo, limpo e pré-compilado (já contendo as dependências de produção na pasta `vendor/` e sem arquivos desnecessários de desenvolvimento).
 
 #### 1. Gerar o Pacote na Máquina de Desenvolvimento
@@ -151,7 +153,15 @@ Crie no cPanel **um** cron diário para as **8h de Brasília**. O cPanel usa o h
 
 #### 6. Atualização de uma instalação existente
 
-O administrador usa **Administração → Atualizações** depois da [preparação inicial](docs/atualizacoes.md). A rota antiga `POST /update-system` retorna 410. Preserve a pasta anterior e o banco. A extração por cima de uma instalação e o uso do assistente para atualizar são incompatíveis com esse fluxo.
+O administrador usa **Administração → Atualizações** (Verificar atualizações → Atualizar agora, com a senha). A rota antiga `POST /update-system` retorna 410. Nunca extraia o ZIP por cima de uma instalação nem use o assistente para atualizar.
+
+- **Sem migration:** a versão nova usa o mesmo banco. Basta confirmar e acompanhar até **Versão ativada**.
+- **Com migration:** o painel pede um **banco MySQL vazio novo** (mesmo usuário, todos os privilégios). As migrations rodam numa cópia e são conferidas antes da troca. O banco anterior permanece como backup, e o novo passa a ser o do sistema. Ajuste o backup agendado e só apague o antigo depois de validar.
+- Antes de atualizar, confira o diagnóstico, o espaço e o limite de arquivos, e faça seu backup. A preparação inicial de quem já tem o sistema está em [docs/atualizacoes.md](docs/atualizacoes.md).
+
+#### 7. Desinstalação
+
+**Painel de Controle → Desinstalar sistema**, com três confirmações e a senha do administrador. Em instalações pelo navegador remove a pasta inteira (incluindo `.gaspar`, versões anteriores e backups), os ZIPs ao lado, os arquivos de entrada em `public_html` quando idênticos aos do pacote e o conteúdo de **todos** os bancos usados. Depois, só o cPanel pode apagar os bancos vazios e o usuário, remover o cron e ajustar o domínio. A operação é recusada durante uma atualização.
 
 ---
 
